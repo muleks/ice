@@ -1,0 +1,47 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="18.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-mkdir.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-download.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-update.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-patch.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-copyfile.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-configure.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-build.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-install.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\a1068e58d620d97fd5c520390e139197\nuget-populate-test.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\9e9635a75f9c8d29b90792b6926bd15b\nuget-populate-complete.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\e4aea9b7a67cd4bf50bd449eb28a938c\nuget-populate.rule">
+      <Filter>CMake Rules</Filter>
+    </CustomBuild>
+    <CustomBuild Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeLists.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="D:\MULEKS\icemark_farmgate\farm_gate_app\build\windows\x64\_deps\nuget-subbuild\CMakeFiles\nuget-populate" />
+  </ItemGroup>
+  <ItemGroup>
+    <Filter Include="CMake Rules">
+      <UniqueIdentifier>{8585EB23-F4C8-372F-A6C8-60CBB85A0AF7}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+</Project>

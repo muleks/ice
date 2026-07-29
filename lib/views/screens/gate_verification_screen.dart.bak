@@ -1,0 +1,256 @@
+// views/screens/gate_verification_screen.dart
+import 'package:flutter/material.dart';
+import 'package:qr_scanner_master/qr_scanner_master.dart';
+import 'package:farm_gate_app/models/commitment.dart';
+import 'package:farm_gate_app/repositories/commitment_repository.dart';
+
+class GateVerificationScreen extends StatefulWidget {
+  const GateVerificationScreen({super.key});
+
+  @override
+  State<GateVerificationScreen> createState() => _GateVerificationScreenState();
+}
+
+class _GateVerificationScreenState extends State<GateVerificationScreen> {
+  final QrScannerMaster _qrScanner = QrScannerMaster();
+  bool _isScanning = false;
+  Commitment? _scannedCommitment;
+  double _verifiedWeight = 0;
+
+  Future<void> _scanQR() async {
+    setState(() => _isScanning = true);
+    
+    try {
+      final result = await _qrScanner.scanWithCamera(
+        ScanOptions(
+          formats: [BarcodeFormat.qrCode],
+          enableFlash: false,
+          showOverlay: true,
+          beepOnScan: true,
+          vibrateOnScan: true,
+        ),
+      );
+      
+      if (result != null) {
+        await _processQRData(result.data);
+      }
+    } catch (e) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Scan failed: $e'), backgroundColor: Colors.red),
+      );
+    } finally {
+      setState(() => _isScanning = false);
+    }
+  }
+
+  Future<void> _processQRData(String qrData) async {
+    // Parse QR data: commitment_id|order_id|farmer_id|quantity|timestamp
+    final parts = qrData.split('|');
+    if (parts.length < 4) {
+      throw Exception('Invalid QR code');
+    }
+    
+    final commitmentId = int.tryParse(parts[0]);
+    if (commitmentId == null) {
+      throw Exception('Invalid commitment ID');
+    }
+    
+    // Fetch commitment from database
+    final repo = CommitmentRepository();
+    final commitment = await repo.getCommitment(commitmentId);
+    
+    setState(() {
+      _scannedCommitment = commitment;
+    });
+  }
+
+  Future<void> _verifyDelivery() async {
+    if (_scannedCommitment == null || _verifiedWeight <= 0) return;
+    
+    final tolerance = 0.05; // 5% tolerance
+    final expectedWeight = _scannedCommitment!.quantityOffered;
+    final isAcceptable = _verifiedWeight >= expectedWeight * (1 - tolerance);
+    
+    // Update commitment status
+    final repo = CommitmentRepository();
+    await repo.updateCommitmentStatus(
+      _scannedCommitment!.id!,
+      isAcceptable ? 'DELIVERED' : 'REJECTED',
+      actualWeight: _verifiedWeight,
+    );
+    
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(isAcceptable ? '✅ Verified' : '❌ Rejected'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('Expected: $expectedWeight KG'),
+            Text('Actual: ${_verifiedWeight.toStringAsFixed(1)} KG'),
+            Text(
+              'Status: ${isAcceptable ? 'Accepted' : 'Rejected'}',
+              style: TextStyle(color: isAcceptable ? Colors.green : Colors.red),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.pop(context);
+              setState(() {
+                _scannedCommitment = null;
+                _verifiedWeight = 0;
+              });
+            },
+            child: const Text('Done'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Gate Verification'),
+        backgroundColor: Colors.orange,
+      ),
+      body: Padding(
+        padding: const EdgeInsets.all(16.0),
+        child: Column(
+          children: [
+            if (!_isScanning && _scannedCommitment == null)
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(Icons.qr_code_scanner, size: 100, color: Colors.grey),
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Scan farmer\'s QR code at gate',
+                        style: TextStyle(fontSize: 16),
+                      ),
+                      const SizedBox(height: 24),
+                      ElevatedButton.icon(
+                        onPressed: _scanQR,
+                        icon: const Icon(Icons.scanner),
+                        label: const Text('Scan QR Code'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.orange,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(double.infinity, 50),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            
+            if (_isScanning)
+              const Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      CircularProgressIndicator(),
+                      SizedBox(height: 16),
+                      Text('Scanning...'),
+                    ],
+                  ),
+                ),
+              ),
+            
+            if (_scannedCommitment != null)
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Commitment Details',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const Divider(),
+                          _buildInfoRow('Order ID', _scannedCommitment!.orderId.toString()),
+                          _buildInfoRow('Farmer ID', _scannedCommitment!.farmerId.toString()),
+                          _buildInfoRow('Product', _scannedCommitment!.productName ?? 'N/A'),
+                          _buildInfoRow(
+                            'Quantity Committed',
+                            '${_scannedCommitment!.quantityOffered} KG',
+                          ),
+                          _buildInfoRow(
+                            'Status',
+                            _scannedCommitment!.status,
+                            color: _scannedCommitment!.status == 'APPROVED' 
+                                ? Colors.green 
+                                : Colors.orange,
+                          ),
+                          const SizedBox(height: 16),
+                          TextFormField(
+                            decoration: const InputDecoration(
+                              labelText: 'Actual Weight Delivered (KG)',
+                              border: OutlineInputBorder(),
+                            ),
+                            keyboardType: TextInputType.number,
+                            onChanged: (value) {
+                              setState(() {
+                                _verifiedWeight = double.tryParse(value) ?? 0;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              onPressed: _verifiedWeight > 0 ? _verifyDelivery : null,
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: Colors.green,
+                                foregroundColor: Colors.white,
+                              ),
+                              child: const Text('Verify Delivery'),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton(
+                              onPressed: () {
+                                setState(() {
+                                  _scannedCommitment = null;
+                                  _verifiedWeight = 0;
+                                });
+                              },
+                              child: const Text('Scan Another'),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoRow(String label, String value, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(color: Colors.grey)),
+          Text(value, style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+        ],
+      ),
+    );
+  }
+}

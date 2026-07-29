@@ -1,0 +1,628 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:developer' as developer;
+
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:farm_gate_app/models/order.dart';
+import 'package:farm_gate_app/models/commitment.dart';
+import 'package:farm_gate_app/models/farmer.dart';
+
+class RemoteServerService {
+  // Local backend repository path used for development and as the default
+  // server fallback when the app is running on the same machine.
+  final String serverPath = r'D:\MULEKS\farmgate_serve';
+  DateTime? _lastNewOrdersRequestAtUtc;
+
+  static const String defaultServerBaseUrl = 'http://127.0.0.1:3000';
+
+  static bool isSuccessfulStatusCode(int statusCode) {
+    return statusCode >= 200 && statusCode < 300 || statusCode == 304;
+  }
+
+  static Future<List<String>> _networkInterfaceCandidates() async {
+    try {
+      final interfaces = await NetworkInterface.list(
+        includeLoopback: false,
+        type: InternetAddressType.IPv4,
+      );
+      final addresses = <String>{};
+      for (final interface in interfaces) {
+        for (final addr in interface.addresses) {
+          if (addr.address.isNotEmpty) {
+            addresses.add('http://${addr.address}:3000');
+          }
+        }
+      }
+      return addresses.toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static List<String> parseTunnelBaseUrls(String payload) {
+    final urls = <String>{};
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is Map<String, dynamic>) {
+        final tunnels = decoded['tunnels'];
+        if (tunnels is List) {
+          for (final tunnel in tunnels) {
+            if (tunnel is Map) {
+              final publicUrl = tunnel['public_url'];
+              if (publicUrl is String && publicUrl.trim().isNotEmpty) {
+                urls.add(publicUrl.trim().replaceAll(RegExp(r'\/$'), ''));
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // ignore malformed tunnel payloads
+    }
+    return urls.toList();
+  }
+
+  static Future<List<String>> _discoverTunnelBaseUrls() async {
+    final urls = <String>{};
+    const endpoints = <String>[
+      'http://127.0.0.1:4040/api/tunnels',
+      'http://localhost:4040/api/tunnels',
+    ];
+
+    for (final endpoint in endpoints) {
+      try {
+        final response = await http.get(Uri.parse(endpoint)).timeout(const Duration(seconds: 1));
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          urls.addAll(parseTunnelBaseUrls(response.body));
+        }
+      } catch (_) {
+        // ignore unavailable tunnel dashboard
+      }
+    }
+
+    return urls.toList();
+  }
+
+  static Future<List<String>> buildCandidateBaseUrls(String? configured, bool localPathExists) async {
+    final candidates = <String>{};
+    final normalizedConfigured = configured?.trim().replaceAll(RegExp(r'\/$'), '');
+    if (normalizedConfigured != null && normalizedConfigured.isNotEmpty) {
+      candidates.add(normalizedConfigured);
+    }
+
+    candidates.addAll(await _discoverTunnelBaseUrls());
+
+    // Always add these candidates for development
+    candidates.add(defaultServerBaseUrl);
+    candidates.add('http://127.0.0.1:3002');
+    candidates.add('http://10.0.2.2:3000'); // Android emulator host access
+    candidates.add('http://10.0.2.2:3002');
+    candidates.add('http://192.168.137.1:3000');
+    candidates.add('http://192.168.137.1:3002');
+    candidates.add('http://192.168.0.36:3000');
+    candidates.add('http://192.168.0.36:3002');
+    candidates.addAll(await _networkInterfaceCandidates());
+
+    if (candidates.isEmpty) {
+      candidates.add(defaultServerBaseUrl);
+    }
+
+    return candidates.toList();
+  }
+
+  Future<List<String>> _candidateBases(String? configured) async {
+    final localExists = await _localServerPathExists(serverPath);
+    return await buildCandidateBaseUrls(configured, localExists);
+  }
+
+  Future<bool> _localServerPathExists(String path) async {
+    try {
+      final dir = Directory(path);
+      return await dir.exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> _baseUrl() async {
+    final prefs = await SharedPreferences.getInstance();
+    final configured = prefs.getString('server_base_url')?.trim();
+    final candidates = await _candidateBases(configured);
+    
+    developer.log('Looking for server. Candidates: $candidates', name: 'RemoteServerService');
+
+    for (final candidate in candidates) {
+      if (await _isHealthy(candidate)) {
+        developer.log('Found healthy server at: $candidate', name: 'RemoteServerService');
+        await prefs.setString('server_base_url', candidate);
+        return candidate;
+      }
+    }
+
+    final fallback = configured?.trim().replaceAll(RegExp(r'\/$'), '') ?? defaultServerBaseUrl;
+    developer.log('No healthy server found. Using fallback: $fallback', name: 'RemoteServerService');
+    return fallback;
+  }
+
+  Future<bool> _isHealthy(String base) async {
+    if (base.isEmpty) return false;
+    final normalized = base.trim().replaceAll(RegExp(r'\/$'), '');
+    try {
+      final uri = Uri.parse('$normalized/api/health');
+      developer.log('Checking health at: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 2));
+      final isHealthy = isSuccessfulStatusCode(resp.statusCode);
+      developer.log('Health check $uri -> ${resp.statusCode} (${isHealthy ? 'Healthy' : 'Unhealthy'})', name: 'RemoteServerService');
+      return isHealthy;
+    } catch (e) {
+      developer.log('Health check failed for $base: $e', name: 'RemoteServerService', error: e);
+      return false;
+    }
+  }
+
+  Future<bool> isAvailable() async {
+    final base = await _baseUrl();
+    try {
+      final uri = Uri.parse('$base/api/health');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 2));
+      if (isSuccessfulStatusCode(resp.statusCode)) return true;
+    } catch (_) {
+      // ignore
+    }
+
+    try {
+      final dir = Directory(serverPath);
+      return await dir.exists();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> getBaseUrl() async {
+    return await _baseUrl();
+  }
+
+  Future<void> setBaseUrl(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final normalizedUrl = url.trim().replaceAll(RegExp(r'\/$'), '');
+    await prefs.setString('server_base_url', normalizedUrl);
+  }
+
+  List<Order> _filterDemoOrders(List<Order> orders) {
+    return orders.where((order) {
+      final source = order.serverId?.toUpperCase() ?? '';
+      if (source.contains('ICM-2026-')) {
+        return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  void _logOrderArrival(String source, List<Order> orders) {
+    final now = DateTime.now().toUtc();
+    for (final order in orders) {
+      final createdAt = order.createdAt.toUtc();
+      final latencyMs = now.difference(createdAt).inMilliseconds;
+      developer.log(
+        '[order-latency] client-fetched source=$source order=${order.serverId ?? order.id} createdAt=${order.createdAt.toIso8601String()} receivedAt=${now.toIso8601String()} latencyMs=$latencyMs',
+        name: 'OrderLatency',
+      );
+    }
+  }
+
+  Future<List<Order>> fetchOpenOrders() async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/orders');
+    try {
+      developer.log('Fetching orders from: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      developer.log('Orders response status: ${resp.statusCode}', name: 'RemoteServerService');
+      developer.log('Orders response body: ${resp.body}', name: 'RemoteServerService');
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        developer.log('Decoded response type: ${decoded.runtimeType}', name: 'RemoteServerService');
+        developer.log('Decoded response keys (if Map): ${decoded is Map ? decoded.keys : 'N/A'}', name: 'RemoteServerService');
+        
+        if (decoded is Map<String, dynamic>) {
+          final orders = decoded['orders'] as List<dynamic>?;
+          if (orders != null) {
+            developer.log('Found ${orders.length} orders in "orders" field', name: 'RemoteServerService');
+            final results = <Order>[];
+            for (final e in orders) {
+              try {
+                final item = Map<String, dynamic>.from(e as Map);
+                results.add(Order.fromTraceMarkBackend(item));
+              } catch (err, st2) {
+                developer.log('Failed to parse order item: $e', name: 'RemoteServerService', error: err, stackTrace: st2);
+              }
+            }
+            return _filterDemoOrders(results);
+          }
+          if (decoded['data'] is List) {
+            developer.log('Found ${(decoded['data'] as List).length} orders in "data" field', name: 'RemoteServerService');
+            final filtered = _filterDemoOrders((decoded['data'] as List<dynamic>)
+                .map((e) => Order.fromJson(e as Map<String, dynamic>))
+                .toList());
+            _logOrderArrival('fetchOpenOrders', filtered);
+            return filtered;
+          }
+          developer.log('Map keys found: ${decoded.keys.toList()}', name: 'RemoteServerService');
+        }
+        if (decoded is List) {
+          developer.log('Found ${decoded.length} orders in root list', name: 'RemoteServerService');
+          final filtered = _filterDemoOrders(decoded
+              .map((e) => Order.fromJson(e as Map<String, dynamic>))
+              .toList());
+          _logOrderArrival('fetchOpenOrders', filtered);
+          return filtered;
+        }
+      }
+      developer.log('Unable to parse orders response - status: ${resp.statusCode}', name: 'RemoteServerService');
+    } catch (e, st) {
+      developer.log('Error fetching orders: $e\nStacktrace: $st', name: 'RemoteServerService', error: e, stackTrace: st);
+    }
+    return [];
+  }
+
+  /// Fetch orders directly from a full URL. Useful for targeting
+  /// alternative endpoints (e.g. a nav endpoint on a separate server).
+  Future<List<Order>> fetchOrdersFromUrl(String url) async {
+    try {
+      final uri = Uri.parse(url);
+      developer.log('Fetching orders from custom URL: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      developer.log('Custom orders response status: ${resp.statusCode}', name: 'RemoteServerService');
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) {
+          final orders = decoded['orders'] as List<dynamic>?;
+          if (orders != null) {
+            final results = <Order>[];
+            for (final e in orders) {
+              try {
+                final item = Map<String, dynamic>.from(e as Map);
+                results.add(Order.fromTraceMarkBackend(item));
+              } catch (err, st2) {
+                developer.log('Failed to parse order item: $e', name: 'RemoteServerService', error: err, stackTrace: st2);
+              }
+            }
+            return results;
+          }
+          if (decoded['data'] is List) {
+            return (decoded['data'] as List<dynamic>)
+                .map((e) => Order.fromJson(e as Map<String, dynamic>))
+                .toList();
+          }
+        }
+        if (decoded is List) {
+          return decoded
+              .map((e) => Order.fromJson(e as Map<String, dynamic>))
+              .toList();
+        }
+      }
+      developer.log('Unable to parse custom orders response - status: ${resp.statusCode}', name: 'RemoteServerService');
+    } catch (e, st) {
+      developer.log('Error fetching custom orders: $e\nStacktrace: $st', name: 'RemoteServerService', error: e, stackTrace: st);
+    }
+    return [];
+  }
+
+  Future<List<Order>> fetchNewOrders() async {
+    final base = await _baseUrl();
+    final queryParameters = <String, String>{};
+    if (_lastNewOrdersRequestAtUtc != null) {
+      queryParameters['since'] = _lastNewOrdersRequestAtUtc!.toUtc().toIso8601String();
+    }
+    final uri = Uri.parse('$base/api/orders/new').replace(queryParameters: queryParameters.isEmpty ? null : queryParameters);
+    try {
+      developer.log('Fetching new orders from: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      developer.log('New orders response status: ${resp.statusCode}', name: 'RemoteServerService');
+      developer.log('New orders response body: ${resp.body}', name: 'RemoteServerService');
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        developer.log('Decoded response type: ${decoded.runtimeType}', name: 'RemoteServerService');
+        developer.log('Decoded response keys (if Map): ${decoded is Map ? decoded.keys : 'N/A'}', name: 'RemoteServerService');
+        
+        if (decoded is Map<String, dynamic>) {
+          final orders = decoded['orders'] as List<dynamic>?;
+          if (orders != null) {
+            developer.log('Found ${orders.length} new orders in "orders" field', name: 'RemoteServerService');
+            final results = <Order>[];
+            for (final e in orders) {
+              try {
+                final item = Map<String, dynamic>.from(e as Map);
+                results.add(Order.fromTraceMarkBackend(item));
+              } catch (err, st2) {
+                developer.log('Failed to parse new order item: $e', name: 'RemoteServerService', error: err, stackTrace: st2);
+              }
+            }
+            if (results.isNotEmpty) {
+              _lastNewOrdersRequestAtUtc = DateTime.now().toUtc();
+            }
+            return _filterDemoOrders(results);
+          }
+          if (decoded['data'] is List) {
+            developer.log('Found ${(decoded['data'] as List).length} new orders in "data" field', name: 'RemoteServerService');
+            final results = (decoded['data'] as List<dynamic>)
+                .map((e) => Order.fromJson(e as Map<String, dynamic>))
+                .toList();
+            if (results.isNotEmpty) {
+              _lastNewOrdersRequestAtUtc = DateTime.now().toUtc();
+            }
+            return _filterDemoOrders(results);
+          }
+          developer.log('Map keys found: ${decoded.keys.toList()}', name: 'RemoteServerService');
+        }
+        if (decoded is List) {
+          developer.log('Found ${decoded.length} new orders in root list', name: 'RemoteServerService');
+          final results = decoded
+              .map((e) => Order.fromJson(e as Map<String, dynamic>))
+              .toList();
+          if (results.isNotEmpty) {
+            _lastNewOrdersRequestAtUtc = DateTime.now().toUtc();
+          }
+          final filtered = _filterDemoOrders(results);
+          _logOrderArrival('fetchNewOrders', filtered);
+          return filtered;
+        }
+      }
+      developer.log('Unable to parse new orders response - status: ${resp.statusCode}', name: 'RemoteServerService');
+    } catch (e, st) {
+      developer.log('Error fetching new orders: $e\nStacktrace: $st', name: 'RemoteServerService', error: e, stackTrace: st);
+    }
+    return [];
+  }
+
+  /// Fetch commitments from remote server
+  Future<List<Commitment>> fetchCommitments() async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/commitments');
+    try {
+      developer.log('Fetching commitments from: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      developer.log('Commitments response status: ${resp.statusCode}', name: 'RemoteServerService');
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is List) {
+          return decoded.map((e) => Commitment.fromJson(e as Map<String, dynamic>)).toList();
+        }
+        if (decoded is Map && decoded['data'] is List) {
+          return (decoded['data'] as List).map((e) => Commitment.fromJson(e as Map<String, dynamic>)).toList();
+        }
+      }
+    } catch (e, st) {
+      developer.log('Error fetching commitments: $e', name: 'RemoteServerService', error: e, stackTrace: st);
+    }
+    return [];
+  }
+
+  /// Fetch products from remote server
+  Future<List<Map<String, dynamic>>> fetchProducts() async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/products');
+    try {
+      developer.log('Fetching products from: $uri', name: 'RemoteServerService');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      developer.log('Products response status: ${resp.statusCode}', name: 'RemoteServerService');
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is List) {
+          return List<Map<String, dynamic>>.from(decoded);
+        }
+        if (decoded is Map && decoded['data'] is List) {
+          return List<Map<String, dynamic>>.from(decoded['data']);
+        }
+      }
+    } catch (e, st) {
+      developer.log('Error fetching products: $e', name: 'RemoteServerService', error: e, stackTrace: st);
+    }
+    return [];
+  }
+
+  Future<Farmer?> loginFarmer(String phone, String password) async {
+    if (phone.isEmpty || password.isEmpty) return null;
+    final base = await _baseUrl();
+    final endpoints = [
+      '/api/auth/login',
+      '/api/login',
+      '/api/authenticate',
+      '/api/farmers/login',
+    ];
+    developer.log('Attempting login for $phone at base URL: $base', name: 'RemoteServerService');
+    
+    for (final path in endpoints) {
+      try {
+        final uri = Uri.parse('$base$path');
+        developer.log('Trying login endpoint: $uri', name: 'RemoteServerService');
+        final resp = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({'phone': phone, 'password': password}),
+        ).timeout(const Duration(seconds: 5));
+        
+        developer.log('Login response status: ${resp.statusCode}', name: 'RemoteServerService');
+        developer.log('Login response body: ${resp.body}', name: 'RemoteServerService');
+        
+        if (!isSuccessfulStatusCode(resp.statusCode)) {
+          developer.log('Status code not successful, trying next endpoint', name: 'RemoteServerService');
+          continue;
+        }
+        
+        final decoded = jsonDecode(resp.body);
+        developer.log('Decoded response, attempting to parse farmer', name: 'RemoteServerService');
+        final farmer = _parseFarmerFromResponse(decoded);
+        if (farmer != null) {
+          developer.log('Successfully logged in: ${farmer.name}', name: 'RemoteServerService');
+          return farmer;
+        }
+        developer.log('Parser returned null, trying next endpoint', name: 'RemoteServerService');
+      } catch (e, st) {
+        developer.log('Login endpoint error: $e\n$st', name: 'RemoteServerService', error: e, stackTrace: st);
+        continue;
+      }
+    }
+    developer.log('All login endpoints failed', name: 'RemoteServerService');
+    return null;
+  }
+
+  Future<Farmer?> registerFarmer(Farmer farmer, String password) async {
+    final base = await _baseUrl();
+    final endpoints = [
+      '/api/auth/register',
+      '/api/register',
+      '/api/farmers/register',
+    ];
+    for (final path in endpoints) {
+      try {
+        final uri = Uri.parse('$base$path');
+        // Send a minimal payload for registration to avoid sending local-only fields
+        final body = {
+          'name': farmer.name,
+          'phone': farmer.phone,
+          'nationalId': farmer.nationalId,
+          'gpsLatitude': farmer.gpsLatitude,
+          'gpsLongitude': farmer.gpsLongitude,
+          'role': farmer.role,
+          'password': password,
+        };
+        developer.log('Registering farmer to endpoint: $uri', name: 'RemoteServerService');
+        developer.log('Register payload keys: ${body.keys.toList()}', name: 'RemoteServerService');
+        final resp = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        ).timeout(const Duration(seconds: 5));
+        developer.log('Register response status: ${resp.statusCode}', name: 'RemoteServerService');
+        developer.log('Register response body: ${resp.body}', name: 'RemoteServerService');
+        if (!isSuccessfulStatusCode(resp.statusCode)) continue;
+        final decoded = jsonDecode(resp.body);
+        final savedFarmer = _parseFarmerFromResponse(decoded);
+        if (savedFarmer != null) {
+          return savedFarmer;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
+  Future<bool> registerFcmToken(String farmerId, String fcmToken) async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/notifications/register-token');
+    try {
+      final resp = await http.post(
+        uri,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'farmerId': farmerId,
+          'fcmToken': fcmToken,
+        }),
+      ).timeout(const Duration(seconds: 5));
+      return isSuccessfulStatusCode(resp.statusCode);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Farmer? _parseFarmerFromResponse(dynamic decoded) {
+    developer.log('Parsing farmer response: $decoded', name: 'RemoteServerService');
+    
+    if (decoded is Map<String, dynamic>) {
+      if (decoded.containsKey('farmer')) {
+        developer.log('Found farmer in "farmer" key', name: 'RemoteServerService');
+        return Farmer.fromJson(Map<String, dynamic>.from(decoded['farmer'] as Map));
+      }
+      if (decoded.containsKey('data') && decoded['data'] is Map<String, dynamic>) {
+        developer.log('Found farmer in "data" key', name: 'RemoteServerService');
+        try {
+          final farmer = Farmer.fromJson(Map<String, dynamic>.from(decoded['data'] as Map));
+          developer.log('Successfully parsed farmer: ${farmer.name} (${farmer.phone})', name: 'RemoteServerService');
+          return farmer;
+        } catch (e, st) {
+          developer.log('Error parsing farmer from data: $e\n$st', name: 'RemoteServerService', error: e, stackTrace: st);
+          return null;
+        }
+      }
+      if (decoded.containsKey('user')) {
+        developer.log('Found farmer in "user" key', name: 'RemoteServerService');
+        final user = decoded['user'];
+        if (user is Map<String, dynamic>) return Farmer.fromJson(user);
+        if (user is Map) {
+          final converted = <String, dynamic>{};
+          user.forEach((k, v) => converted[k.toString()] = v);
+          return Farmer.fromJson(converted);
+        }
+      }
+      if (decoded.containsKey('name') && decoded.containsKey('phone')) {
+        developer.log('Found farmer in root keys', name: 'RemoteServerService');
+        return Farmer.fromJson(decoded);
+      }
+      developer.log('No farmer data found in response keys: ${decoded.keys.toList()}', name: 'RemoteServerService');
+    }
+    developer.log('Response is not a Map', name: 'RemoteServerService');
+    return null;
+  }
+
+  Future<bool> sendCommitment(Commitment c) async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/commitments');
+    try {
+      final body = jsonEncode({
+        'order_id': c.orderId,
+        'order_server_id': c.orderServerId,
+        'farmer_id': c.farmerId,
+        'quantity_offered': c.quantityOffered,
+        'committed_at': c.committedAt,
+      });
+      final resp = await http.post(uri, headers: {'Content-Type': 'application/json'}, body: body).timeout(const Duration(seconds: 4));
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<Map<String, dynamic>?> sendCommitmentFromPayload(Map<String, dynamic> payload) async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/commitments');
+    try {
+      final body = jsonEncode(payload);
+      final resp = await http.post(uri, headers: {'Content-Type': 'application/json'}, body: body).timeout(const Duration(seconds: 4));
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+        return {'result': decoded};
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Fetch approvals for a farmer (commitments that were approved on server).
+  Future<List<Map<String, dynamic>>> fetchApprovalsForFarmer(int farmerId) async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/approvals?farmer_id=$farmerId');
+    try {
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is List) {
+          return decoded.map((e) => e as Map<String, dynamic>).toList();
+        }
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['data'] is List) {
+            return List<Map<String, dynamic>>.from(decoded['data']);
+          }
+          if (decoded['approvals'] is List) {
+            return List<Map<String, dynamic>>.from(decoded['approvals']);
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+}

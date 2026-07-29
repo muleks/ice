@@ -1,0 +1,117 @@
+// views/widgets/image_picker_widget.dart
+import 'package:flutter/material.dart';
+import 'package:smart_image_compress/smart_image_compress.dart';
+import 'dart:io';
+
+class OptimizedImagePickerWidget extends StatefulWidget {
+  final Function(List<File>) onImagesPicked;
+  final int maxImages;
+  final bool allowCamera;
+
+  const OptimizedImagePickerWidget({
+    super.key,
+    required this.onImagesPicked,
+    this.maxImages = 10,
+    this.allowCamera = true,
+  });
+
+  @override
+  State<OptimizedImagePickerWidget> createState() => _OptimizedImagePickerWidgetState();
+}
+
+class _OptimizedImagePickerWidgetState extends State<OptimizedImagePickerWidget> {
+  final List<File> _selectedImages = [];
+  bool _isCompressing = false;
+
+  Future<void> _pickImages() async {
+    final result = await OptimizedImagePicker(
+      maxImages: widget.maxImages - _selectedImages.length,
+      allowCamera: widget.allowCamera,
+      multiSelect: true,
+      config: const CompressConfig(
+        maxSizeKB: 300, // Target 300KB per image
+        maxResolution: 1600, // Max 1600px on longest side
+        initialQuality: 80,
+        format: CompressFormat.webp, // WebP for smaller files
+      ),
+      onCompressionProgress: (completed, total) {
+        print('Compressed $completed of $total images');
+      },
+    ).pick();
+
+    if (result != null && result.isNotEmpty) {
+      setState(() {
+        _selectedImages.addAll(result);
+      });
+      widget.onImagesPicked(_selectedImages);
+    }
+  }
+
+  void _removeImage(int index) {
+    setState(() {
+      _selectedImages.removeAt(index);
+    });
+    widget.onImagesPicked(_selectedImages);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        // Image grid
+        if (_selectedImages.isNotEmpty)
+          SizedBox(
+            height: 100,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              itemCount: _selectedImages.length,
+              itemBuilder: (context, index) {
+                return Stack(
+                  children: [
+                    Container(
+                      margin: const EdgeInsets.all(4),
+                      width: 90,
+                      height: 90,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        image: DecorationImage(
+                          image: FileImage(_selectedImages[index]),
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IconButton(
+                        icon: const Icon(Icons.close, color: Colors.red, size: 20),
+                        onPressed: () => _removeImage(index),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        
+        // Add button
+        if (_selectedImages.length < widget.maxImages)
+          ElevatedButton.icon(
+            onPressed: _isCompressing ? null : _pickImages,
+            icon: const Icon(Icons.add_a_photo),
+            label: Text('Add Photos (${_selectedImages.length}/${widget.maxImages})'),
+          ),
+        
+        // Show total size
+        if (_selectedImages.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 8.0),
+            child: Text(
+              'Total: ${(_selectedImages.fold<int>(0, (sum, file) => sum + file.lengthSync()) / 1024).toStringAsFixed(1)} KB',
+              style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,7 @@
+{
+	"InstallScripts" : 
+	[
+		"D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild/cmake_install.cmake"
+	],
+	"Parallel" : false
+}

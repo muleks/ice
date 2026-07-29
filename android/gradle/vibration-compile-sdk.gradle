@@ -1,0 +1,5 @@
+gradle.afterProject { project ->
+  if (project.path == ':vibration' && project.extensions.findByName('android') != null) {
+    project.android.compileSdk = 36
+  }
+}

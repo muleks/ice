@@ -1,0 +1,172 @@
+// services/sync_service.dart
+import 'package:flutter_offline_sync_queue/flutter_offline_sync_queue.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:farm_gate_app/database/database_helper.dart';
+
+// --- STEP 1: Define the entities ONCE in a top-level function ---
+// This function is used by BOTH the main app and the background isolate.
+// Using top-level functions ensures no "context" or "widget" references are held.
+List<SyncEntityConfig> buildSyncEntities() => [
+  // Farmer Registration
+  SyncEntityConfig<Map<String, dynamic>>(
+    boxKey: 'create_farmer',
+    endpoint: '/farmers',
+    method: HttpMethod.post,
+    toJson: (data) => data,
+    successStatusCodes: {200, 201},
+    extractServerId: (data) => data['id']?.toString(),
+    onSuccess: (result) {
+      // Update local database with server ID
+      _updateLocalRecord('farmers', result.serverId!);
+    },
+    onFailure: (result) {
+      print('❌ Farmer sync failed: ${result.errorMessage}');
+    },
+    maxRetries: 3,
+  ),
+  
+  // Product Registration
+  SyncEntityConfig<Map<String, dynamic>>(
+    boxKey: 'create_product',
+    endpoint: '/products',
+    method: HttpMethod.post,
+    toJson: (data) => data,
+    successStatusCodes: {200, 201},
+    extractServerId: (data) => data['id']?.toString(),
+    maxRetries: 3,
+  ),
+  
+  // Commitment
+  SyncEntityConfig<Map<String, dynamic>>(
+    boxKey: 'create_commitment',
+    endpoint: '/commitments',
+    method: HttpMethod.post,
+    toJson: (data) => data,
+    successStatusCodes: {200, 201},
+    extractServerId: (data) => data['id']?.toString(),
+    onSuccess: (result) {
+      _updateLocalRecord('commitments', result.serverId!);
+    },
+    maxRetries: 3,
+  ),
+  
+  // Delivery Verification
+  SyncEntityConfig<Map<String, dynamic>>(
+    boxKey: 'update_delivery',
+    endpoint: '/deliveries/verify',
+    method: HttpMethod.post,
+    toJson: (data) => data,
+    successStatusCodes: {200},
+    maxRetries: 5,
+  ),
+];
+
+// --- STEP 2: Background Dispatcher (References the top-level function) ---
+// MUST be a top-level function decorated with @pragma('vm:entry-point')
+@pragma('vm:entry-point')
+void backgroundDispatcher() {
+  // The dispatcher calls the SAME function to build entities
+  BackgroundSyncDispatcher.callbackDispatcher(
+    configFactory: () => SyncConfig(
+      baseUrl: 'https://api.example.com',
+      getAuthToken: () async => 'Bearer your-saved-token',
+      entities: buildSyncEntities(), // <-- Reusing the single source of truth
+      showSyncNotifications: true,
+    ),
+  );
+}
+
+// --- STEP 3: Main App Sync Service (Uses the same function) ---
+class SyncService {
+  static final SyncService _instance = SyncService._internal();
+  factory SyncService() => _instance;
+  SyncService._internal();
+
+  final DatabaseHelper _dbHelper = DatabaseHelper();
+  bool _isInitialized = false;
+
+  Future<void> initialize() async {
+    if (_isInitialized) return;
+    
+    WidgetsFlutterBinding.ensureInitialized();
+    
+    await OfflineSyncKit.initialize(
+      backgroundDispatcher: backgroundDispatcher, // Reference to top-level function
+      config: SyncConfig(
+        baseUrl: 'https://api.example.com',
+        getAuthToken: () async => 'Bearer your-saved-token',
+        entities: buildSyncEntities(), // <-- Reusing the single source of truth
+        showSyncNotifications: true,
+        onSyncStart: () {
+          print('🔄 Sync started');
+        },
+        onSyncComplete: (success, failed) {
+          print('🎉 Sync done ✅$success ❌$failed');
+          _updateLocalSyncStatus(success, failed);
+        },
+      ),
+    );
+    
+    _isInitialized = true;
+    
+    // Listen to connectivity changes
+    Connectivity().onConnectivityChanged.listen((results) {
+      if (results.any((r) => r != ConnectivityResult.none)) {
+        triggerSync();
+      }
+    });
+  }
+
+  Future<void> triggerSync() async {
+    final connectivityResult = await Connectivity().checkConnectivity();
+    if (connectivityResult.contains(ConnectivityResult.none)) {
+      print('📡 No internet - sync delayed');
+      return;
+    }
+    await OfflineSyncKit.triggerSync();
+  }
+
+  Future<void> queueData(String boxKey, Map<String, dynamic> data) async {
+    await OfflineSyncKit.queueRaw(
+      boxKey: boxKey,
+      payload: data,
+    );
+  }
+
+  Future<int> getPendingCount() async {
+    return await OfflineSyncKit.pendingCount();
+  }
+
+  // Helper methods (static so they can be called from the entity configs)
+  static Future<void> _updateLocalRecord(String table, String serverId) async {
+    final db = DatabaseHelper();
+    await db.update(
+      table,
+      {
+        'server_id': serverId,
+        'sync_status': 'SYNCED',
+      },
+      where: 'sync_status = ? AND server_id IS NULL',
+      whereArgs: ['PENDING'],
+    );
+  }
+
+  Future<void> _updateLocalSyncStatus(int success, int failed) async {
+    if (success > 0) {
+      await _dbHelper.update(
+        'sync_queue',
+        {'status': 'COMPLETED'},
+        where: 'status = ?',
+        whereArgs: ['PENDING'],
+      );
+    }
+    if (failed > 0) {
+      await _dbHelper.update(
+        'sync_queue',
+        {'status': 'FAILED', 'error_message': 'Sync failed after retries'},
+        where: 'status = ?',
+        whereArgs: ['PENDING'],
+      );
+    }
+  }
+}

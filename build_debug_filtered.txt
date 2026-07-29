@@ -1,0 +1,7 @@
+  [        ] Artifact Instance of 'PubDependencies' is not required, skipping update.
+  [   +3 ms] "flutter apk" took 33ms.
+> flutter : [  +64 ms] Build failed due to use of deleted Android v1 embedding.
+  At line:1 char:58
+  + ... \farm_gate_app'; flutter build apk --debug -v > build_output.txt 2>&1
+  +                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+      + CategoryInfo          : NotSpecified: ([  +64 ms] Buil...d v1 embedding.:String) [], RemoteException

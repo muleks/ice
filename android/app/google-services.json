@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1089841242948",
+    "project_id": "farm-gate-app",
+    "storage_bucket": "farm-gate-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1089841242948:android:b65b4e1357e88bb348ed11",
+        "android_client_info": {
+          "package_name": "com.example.farm_gate_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB2lSkd712HLWpWrmL13PVepjfx8OIXeGQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,44 @@
+// services/compression_service.dart
+import 'package:smart_image_compress/smart_image_compress.dart';
+import 'dart:io';
+
+class CompressionService {
+  final CompressionService _service = CompressionService();
+
+  // Compress single image
+  Future<File> compressImage(File image) async {
+    return await _service.compressSingleImage(
+      image,
+      const CompressConfig(
+        maxSizeKB: 200,
+        maxResolution: 1280,
+        initialQuality: 75,
+        format: CompressFormat.webp,
+      ),
+      onProgress: (progress) {
+        print('Progress: ${(progress * 100).toInt()}%');
+      },
+    );
+  }
+
+  // Compress multiple images in background isolate
+  Future<List<File>> compressImages(List<File> images) async {
+    return await _service.compressBatchInIsolate(
+      images,
+      const CompressConfig(
+        maxSizeKB: 200,
+        maxResolution: 1280,
+        initialQuality: 75,
+        format: CompressFormat.webp,
+      ),
+      onProgress: (completed, total) {
+        print('Compressed $completed of $total images');
+      },
+    );
+  }
+
+  // Clean up temporary files
+  Future<void> cleanup() async {
+    await _service.cleanupTemporaryFiles();
+  }
+}

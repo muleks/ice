@@ -1,0 +1,3 @@
+D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild/CMakeFiles/nuget-populate.dir
+D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild/CMakeFiles/ALL_BUILD.dir
+D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild/CMakeFiles/ZERO_CHECK.dir

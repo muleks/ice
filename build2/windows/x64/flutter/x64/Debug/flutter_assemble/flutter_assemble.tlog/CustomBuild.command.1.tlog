@@ -1,0 +1,28 @@
+^D:\MULEKS\ICEMARK_FARMGATE\FARM_GATE_APP\BUILD\WINDOWS\X64\CMAKEFILES\A8E6386EB3CB497A8A93BEFD4E6E7D19\FLUTTER_WINDOWS.DLL.RULE
+setlocal
+"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -E env FLUTTER_ROOT=D:\MULEKS\flutter\flutter PROJECT_DIR=D:\MULEKS\icemark_farmgate\farm_gate_app FLUTTER_ROOT=D:\MULEKS\flutter\flutter FLUTTER_EPHEMERAL_DIR=D:\MULEKS\icemark_farmgate\farm_gate_app\windows\flutter\ephemeral PROJECT_DIR=D:\MULEKS\icemark_farmgate\farm_gate_app FLUTTER_TARGET=D:\MULEKS\icemark_farmgate\farm_gate_app\lib\main.dart DART_DEFINES=RkxVVFRFUl9WRVJTSU9OPTMuNDQuNA==,RkxVVFRFUl9DSEFOTkVMPXN0YWJsZQ==,RkxVVFRFUl9HSVRfVVJMPWh0dHBzOi8vZ2l0aHViLmNvbS9mbHV0dGVyL2ZsdXR0ZXIuZ2l0,RkxVVFRFUl9GUkFNRVdPUktfUkVWSVNJT049YWQ3MGVjNDYxNw==,RkxVVFRFUl9FTkdJTkVfUkVWSVNJT049YTEwZDhhYzM4ZA==,RkxVVFRFUl9EQVJUX1ZFUlNJT049My4xMi4y DART_OBFUSCATION=false TRACK_WIDGET_CREATION=true TREE_SHAKE_ICONS=false PACKAGE_CONFIG=D:\MULEKS\icemark_farmgate\farm_gate_app\.dart_tool\package_config.json D:/MULEKS/flutter/flutter/packages/flutter_tools/bin/tool_backend.bat windows-x64 Debug
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^D:\MULEKS\ICEMARK_FARMGATE\FARM_GATE_APP\BUILD\WINDOWS\X64\CMAKEFILES\DF6AD5FE2D29531684890865723EEDC1\FLUTTER_ASSEMBLE.RULE
+setlocal
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd
+^D:\MULEKS\ICEMARK_FARMGATE\FARM_GATE_APP\WINDOWS\FLUTTER\CMAKELISTS.TXT
+setlocal
+"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SD:/MULEKS/icemark_farmgate/farm_gate_app/windows -BD:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64 --check-stamp-file D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/flutter/CMakeFiles/generate.stamp
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

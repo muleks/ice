@@ -1,0 +1,10 @@
+^D:\MULEKS\ICEMARK_FARMGATE\FARM_GATE_APP\BUILD\WINDOWS\X64\_DEPS\NUGET-SUBBUILD\CMAKEFILES\E4AEA9B7A67CD4BF50BD449EB28A938C\GENERATE.STAMP.RULE
+setlocal
+"C:\Program Files\Microsoft Visual Studio\18\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe" -SD:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild -BD:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild --check-stamp-list CMakeFiles/generate.stamp.list --vs-solution-file D:/MULEKS/icemark_farmgate/farm_gate_app/build/windows/x64/_deps/nuget-subbuild/nuget-populate.slnx
+if %errorlevel% neq 0 goto :cmEnd
+:cmEnd
+endlocal & call :cmErrorLevel %errorlevel% & goto :cmDone
+:cmErrorLevel
+exit /b %1
+:cmDone
+if %errorlevel% neq 0 goto :VCEnd

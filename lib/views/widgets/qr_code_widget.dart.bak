@@ -1,0 +1,56 @@
+// views/widgets/qr_code_widget.dart
+import 'package:flutter/material.dart';
+import 'package:qrbar/qrbar.dart';
+
+class CommitmentQRCode extends StatelessWidget {
+  final String data;
+  final double size;
+
+  const CommitmentQRCode({
+    super.key,
+    required this.data,
+    this.size = 300,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.grey.withOpacity(0.3),
+            blurRadius: 8,
+            spreadRadius: 2,
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Gate Verification QR Code',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.bold,
+              color: Colors.grey[700],
+            ),
+          ),
+          const SizedBox(height: 16),
+          QrBarGenView(
+            data: data,
+            type: QrBarType.qr,
+            size: size,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Scan at gate for verification',
+            style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+          ),
+        ],
+      ),
+    );
+  }
+}
