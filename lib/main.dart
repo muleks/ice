@@ -62,6 +62,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       if (parsed['type'] == 'order' && parsed['order'] is Map<String, dynamic>) {
         final order = Order.fromJson(parsed['order'] as Map<String, dynamic>);
         await NotificationService().showOrderNotification(order);
+        NotificationService().dispatchNotificationPayload(payload);
       } else {
         await NotificationService().showNotificationWithSound(
           id: DateTime.now().millisecondsSinceEpoch ~/ 1000,
@@ -250,7 +251,7 @@ class MyApp extends StatelessWidget {
            '/orders': (context) => const AppShell(initialIndex: 0),
         '/commitments': (context) => const AppShell(initialIndex: 2),
         '/settings': (context) => const AppShell(initialIndex: 3),
-        '/upload': (context) => const ProductUploadScreen(),
+        '/upload': (context) => const DeliveriesScreen(),
         '/login': (context) => const LoginScreen(),
         '/debug-notification-test': (context) => const NotificationTestScreen(),
       },

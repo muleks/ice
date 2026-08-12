@@ -8,6 +8,7 @@ class FarmerRepository {
 
   Future<int> insertFarmer(Farmer farmer) async {
     return await _dbHelper.insert('farmers', {
+      'server_id': farmer.serverId,
       'name': farmer.name,
       'phone': farmer.phone,
       'national_id': farmer.nationalId,
@@ -56,6 +57,7 @@ class FarmerRepository {
     return await _dbHelper.update(
       'farmers',
       {
+        'server_id': farmer.serverId,
         'name': farmer.name,
         'phone': farmer.phone,
         'national_id': farmer.nationalId,
@@ -101,9 +103,11 @@ class FarmerRepository {
     });
   }
 
-  Future<Farmer> saveFarmer(Farmer farmer) async {
+  Future<Farmer> saveFarmer(Farmer farmer, {bool queueSync = true}) async {
     final id = await insertFarmer(farmer);
-    await queueForSync('CREATE_FARMER', farmer.toJson());
+    if (queueSync) {
+      await queueForSync('CREATE_FARMER', farmer.toJson());
+    }
     return farmer.copyWith(id: id);
   }
 

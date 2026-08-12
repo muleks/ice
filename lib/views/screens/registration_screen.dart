@@ -188,6 +188,7 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
           _sentToServer = true;
           savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(
             remoteFarmer.copyWith(passwordHash: passwordHash),
+            queueSync: false,
           );
         } else {
           savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(farmer);

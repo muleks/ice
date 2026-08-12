@@ -10,7 +10,6 @@ class AppNavigationBar extends ConsumerWidget {
   static const List<String> _routes = [
     '/',
     '/upload',
-    '/commitments',
     '/settings',
   ];
 
@@ -38,11 +37,7 @@ class AppNavigationBar extends ConsumerWidget {
         ),
         const BottomNavigationBarItem(
           icon: Icon(Icons.storefront),
-          label: 'Supplies',
-        ),
-        const BottomNavigationBarItem(
-          icon: Icon(Icons.list_alt),
-          label: 'Commitments',
+          label: 'Deliveries',
         ),
         BottomNavigationBarItem(
           icon: Stack(

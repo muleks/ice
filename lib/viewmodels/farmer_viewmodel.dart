@@ -20,9 +20,9 @@ class FarmerViewModel extends StateNotifier<Farmer?> {
     }
   }
 
-  Future<Farmer> registerFarmer(Farmer farmer) async {
+  Future<Farmer> registerFarmer(Farmer farmer, {bool queueSync = true}) async {
     try {
-      final savedFarmer = await _repository.saveFarmer(farmer);
+      final savedFarmer = await _repository.saveFarmer(farmer, queueSync: queueSync);
       state = savedFarmer;
       return savedFarmer;
     } catch (e) {

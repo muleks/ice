@@ -11,7 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:farm_gate_app/providers/providers.dart';
 import 'package:farm_gate_app/views/screens/order_feed_screen.dart';
 import 'package:farm_gate_app/services/socket_service.dart';
-import 'package:farm_gate_app/views/screens/product_upload_screen.dart';
+import 'package:farm_gate_app/views/screens/product_upload_screen.dart' hide Product;
 import 'package:farm_gate_app/views/screens/commitment_screen.dart';
 import 'package:farm_gate_app/views/screens/settings_screen.dart';
 import 'package:farm_gate_app/models/order.dart';
@@ -847,11 +847,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// Navigate to Product Upload Screen
+  /// Navigate to Deliveries Screen
   void _navigateToUpload() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const ProductUploadScreen()),
+      MaterialPageRoute(builder: (context) => const DeliveriesScreen()),
     );
   }
 

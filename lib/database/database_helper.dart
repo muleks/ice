@@ -19,7 +19,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'farmer_app.db');
     final db = await openDatabase(
       path,
-      version: 4,
+      version: 5,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -154,6 +154,43 @@ class DatabaseHelper {
         // Table may already exist.
       }
     }
+
+    // Version 5: Add delivery_requests table for local cache and offline persistence
+    if (oldVersion < 5) {
+      try {
+        await db.execute('''
+          CREATE TABLE delivery_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            server_id TEXT,
+            client_request_id TEXT UNIQUE,
+            order_number TEXT,
+            farmer_id INTEGER NOT NULL,
+            farmer_name TEXT,
+            product_name TEXT NOT NULL,
+            product_id TEXT NOT NULL,
+            requested_quantity REAL NOT NULL,
+            delivered_quantity REAL DEFAULT 0,
+            unit TEXT NOT NULL,
+            price_per_unit REAL,
+            currency TEXT,
+            hs_code TEXT,
+            status TEXT,
+            notes TEXT,
+            rejection_reason TEXT,
+            delivery_address TEXT,
+            contact_phone TEXT,
+            metadata TEXT,
+            is_synced INTEGER DEFAULT 0,
+            synced_at TEXT,
+            created_at TEXT,
+            updated_at TEXT,
+            FOREIGN KEY (farmer_id) REFERENCES farmers (id) ON DELETE CASCADE
+          )
+        ''');
+      } catch (_) {
+        // Table may already exist.
+      }
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -233,6 +270,36 @@ class DatabaseHelper {
     ''');
 
     await db.execute('''
+      CREATE TABLE delivery_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        server_id TEXT,
+        client_request_id TEXT UNIQUE,
+        order_number TEXT,
+        farmer_id INTEGER NOT NULL,
+        farmer_name TEXT,
+        product_name TEXT NOT NULL,
+        product_id TEXT NOT NULL,
+        requested_quantity REAL NOT NULL,
+        delivered_quantity REAL DEFAULT 0,
+        unit TEXT NOT NULL,
+        price_per_unit REAL,
+        currency TEXT,
+        hs_code TEXT,
+        status TEXT,
+        notes TEXT,
+        rejection_reason TEXT,
+        delivery_address TEXT,
+        contact_phone TEXT,
+        metadata TEXT,
+        is_synced INTEGER DEFAULT 0,
+        synced_at TEXT,
+        created_at TEXT,
+        updated_at TEXT,
+        FOREIGN KEY (farmer_id) REFERENCES farmers (id) ON DELETE CASCADE
+      )
+    ''');
+
+    await db.execute('''
       CREATE TABLE call_history (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         farmer_id INTEGER NOT NULL,
@@ -277,6 +344,7 @@ class DatabaseHelper {
     String? where,
     List<dynamic>? whereArgs,
     String? orderBy,
+    int? limit,
   }) async {
     Database db = await database;
     return await db.query(
@@ -284,6 +352,7 @@ class DatabaseHelper {
       where: where,
       whereArgs: whereArgs,
       orderBy: orderBy,
+      limit: limit,
     );
   }
 

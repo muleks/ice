@@ -14,30 +14,11 @@ class RemoteServerService {
   final String serverPath = r'D:\MULEKS\farmgate_serve';
   DateTime? _lastNewOrdersRequestAtUtc;
 
-  static const String defaultServerBaseUrl = 'http://127.0.0.1:3000';
+  static const String forwardedServerBaseUrl = 'https://server-farmgate.onrender.com';
+  static const String defaultServerBaseUrl = forwardedServerBaseUrl;
 
   static bool isSuccessfulStatusCode(int statusCode) {
     return statusCode >= 200 && statusCode < 300 || statusCode == 304;
-  }
-
-  static Future<List<String>> _networkInterfaceCandidates() async {
-    try {
-      final interfaces = await NetworkInterface.list(
-        includeLoopback: false,
-        type: InternetAddressType.IPv4,
-      );
-      final addresses = <String>{};
-      for (final interface in interfaces) {
-        for (final addr in interface.addresses) {
-          if (addr.address.isNotEmpty) {
-            addresses.add('http://${addr.address}:3000');
-          }
-        }
-      }
-      return addresses.toList();
-    } catch (_) {
-      return [];
-    }
   }
 
   static List<String> parseTunnelBaseUrls(String payload) {
@@ -93,16 +74,9 @@ class RemoteServerService {
 
     candidates.addAll(await _discoverTunnelBaseUrls());
 
-    // Always add these candidates for development
+    // Always include the main remote server URL
+    candidates.add(forwardedServerBaseUrl);
     candidates.add(defaultServerBaseUrl);
-    candidates.add('http://127.0.0.1:3002');
-    candidates.add('http://10.0.2.2:3000'); // Android emulator host access
-    candidates.add('http://10.0.2.2:3002');
-    candidates.add('http://192.168.137.1:3000');
-    candidates.add('http://192.168.137.1:3002');
-    candidates.add('http://192.168.0.36:3000');
-    candidates.add('http://192.168.0.36:3002');
-    candidates.addAll(await _networkInterfaceCandidates());
 
     if (candidates.isEmpty) {
       candidates.add(defaultServerBaseUrl);
@@ -111,54 +85,16 @@ class RemoteServerService {
     return candidates.toList();
   }
 
-  Future<List<String>> _candidateBases(String? configured) async {
-    final localExists = await _localServerPathExists(serverPath);
-    return await buildCandidateBaseUrls(configured, localExists);
-  }
-
-  Future<bool> _localServerPathExists(String path) async {
-    try {
-      final dir = Directory(path);
-      return await dir.exists();
-    } catch (_) {
-      return false;
-    }
-  }
-
   Future<String> _baseUrl() async {
     final prefs = await SharedPreferences.getInstance();
     final configured = prefs.getString('server_base_url')?.trim();
-    final candidates = await _candidateBases(configured);
-    
-    developer.log('Looking for server. Candidates: $candidates', name: 'RemoteServerService');
+    final normalizedConfigured = configured?.replaceAll(RegExp(r'\/$'), '');
+    final baseUrl = (normalizedConfigured != null && normalizedConfigured.isNotEmpty)
+        ? normalizedConfigured
+        : defaultServerBaseUrl;
 
-    for (final candidate in candidates) {
-      if (await _isHealthy(candidate)) {
-        developer.log('Found healthy server at: $candidate', name: 'RemoteServerService');
-        await prefs.setString('server_base_url', candidate);
-        return candidate;
-      }
-    }
-
-    final fallback = configured?.trim().replaceAll(RegExp(r'\/$'), '') ?? defaultServerBaseUrl;
-    developer.log('No healthy server found. Using fallback: $fallback', name: 'RemoteServerService');
-    return fallback;
-  }
-
-  Future<bool> _isHealthy(String base) async {
-    if (base.isEmpty) return false;
-    final normalized = base.trim().replaceAll(RegExp(r'\/$'), '');
-    try {
-      final uri = Uri.parse('$normalized/api/health');
-      developer.log('Checking health at: $uri', name: 'RemoteServerService');
-      final resp = await http.get(uri).timeout(const Duration(seconds: 2));
-      final isHealthy = isSuccessfulStatusCode(resp.statusCode);
-      developer.log('Health check $uri -> ${resp.statusCode} (${isHealthy ? 'Healthy' : 'Unhealthy'})', name: 'RemoteServerService');
-      return isHealthy;
-    } catch (e) {
-      developer.log('Health check failed for $base: $e', name: 'RemoteServerService', error: e);
-      return false;
-    }
+    developer.log('Using server base URL: $baseUrl', name: 'RemoteServerService');
+    return baseUrl;
   }
 
   Future<bool> isAvailable() async {
@@ -509,6 +445,56 @@ class RemoteServerService {
     return null;
   }
 
+  Future<Farmer?> sendFarmerFromPayload(Map<String, dynamic> payload) async {
+    final base = await _baseUrl();
+    final endpoints = [
+      '/api/auth/register',
+      '/api/register',
+      '/api/farmers/register',
+    ];
+
+    for (final path in endpoints) {
+      try {
+        final uri = Uri.parse('$base$path');
+        final body = <String, dynamic>{
+          'name': payload['name'],
+          'phone': payload['phone'],
+          'nationalId': payload['national_id'] ?? payload['nationalId'],
+          'gpsLatitude': payload['gps_latitude'] ?? payload['gpsLatitude'],
+          'gpsLongitude': payload['gps_longitude'] ?? payload['gpsLongitude'],
+          'role': payload['role'],
+        };
+        if (payload.containsKey('password')) {
+          body['password'] = payload['password'];
+        }
+        if (payload.containsKey('password_hash')) {
+          body['password_hash'] = payload['password_hash'];
+        }
+        developer.log('Syncing farmer from payload to endpoint: $uri', name: 'RemoteServerService');
+        developer.log('Register payload keys: ${body.keys.toList()}', name: 'RemoteServerService');
+
+        final resp = await http.post(
+          uri,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode(body),
+        ).timeout(const Duration(seconds: 5));
+
+        developer.log('Send farmer payload response status: ${resp.statusCode}', name: 'RemoteServerService');
+        developer.log('Send farmer payload response body: ${resp.body}', name: 'RemoteServerService');
+
+        if (!isSuccessfulStatusCode(resp.statusCode)) continue;
+        final decoded = jsonDecode(resp.body);
+        final savedFarmer = _parseFarmerFromResponse(decoded);
+        if (savedFarmer != null) {
+          return savedFarmer;
+        }
+      } catch (_) {
+        continue;
+      }
+    }
+    return null;
+  }
+
   Future<bool> registerFcmToken(String farmerId, String fcmToken) async {
     final base = await _baseUrl();
     final uri = Uri.parse('$base/api/notifications/register-token');
@@ -600,6 +586,155 @@ class RemoteServerService {
       }
     } catch (_) {}
     return null;
+  }
+
+  Future<Map<String, dynamic>?> sendDeliveryRequestFromPayload(Map<String, dynamic> payload) async {
+    final base = await _baseUrl();
+    final uri = Uri.parse('$base/api/delivery_requests');
+    try {
+      final enrichedPayload = {
+        ...payload,
+        'quantityRequested': payload['quantityRequested'] ?? payload['quantity_requested'] ?? payload['quantity_offered'] ?? payload['quantity'],
+        'quantity_requested': payload['quantity_requested'] ?? payload['quantityRequested'] ?? payload['quantity_offered'] ?? payload['quantity'],
+        'orderReference': payload['orderReference'] ?? payload['order_reference'] ?? payload['orderId']?.toString() ?? payload['order_id']?.toString() ?? payload['order_server_id']?.toString(),
+        'order_reference': payload['order_reference'] ?? payload['orderReference'] ?? payload['orderId']?.toString() ?? payload['order_id']?.toString() ?? payload['order_server_id']?.toString(),
+        'farmerId': payload['farmerId'] ?? payload['farmer_id'] ?? payload['farmerid'] ?? payload['farmerServerId'] ?? payload['farmer_server_id'],
+        'farmer_id': payload['farmer_id'] ?? payload['farmerId'] ?? payload['farmerid'] ?? payload['farmerServerId'] ?? payload['farmer_server_id'],
+      };
+      final body = jsonEncode(enrichedPayload);
+      final resp = await http.post(uri, headers: {'Content-Type': 'application/json'}, body: body).timeout(const Duration(seconds: 4));
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is Map<String, dynamic>) {
+          return decoded;
+        }
+        return {'result': decoded};
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDeliveryRequests(int actorId, {String? status}) async {
+    List<Map<String, dynamic>> normalize(dynamic data, String sourceDescription) {
+      final normalized = <Map<String, dynamic>>[];
+      if (data is Map<String, dynamic>) {
+        normalized.add(data);
+        return normalized;
+      }
+      if (data is Map) {
+        try {
+          normalized.add(Map<String, dynamic>.from(data));
+        } catch (_) {
+          developer.log(
+            '❌ Skipping delivery request object with invalid map data from $sourceDescription: ${data.runtimeType}',
+            name: 'RemoteServerService',
+          );
+        }
+        return normalized;
+      }
+      if (data is String) {
+        try {
+          final decoded = jsonDecode(data);
+          return normalize(decoded, sourceDescription);
+        } catch (_) {
+          developer.log(
+            '❌ Skipping delivery request string payload from $sourceDescription because it is not valid JSON: $data',
+            name: 'RemoteServerService',
+          );
+          return normalized;
+        }
+      }
+      if (data is List) {
+        for (final item in data) {
+          if (item is Map<String, dynamic>) {
+            normalized.add(item);
+          } else if (item is Map) {
+            try {
+              normalized.add(Map<String, dynamic>.from(item));
+            } catch (_) {
+              developer.log(
+                '❌ Skipping delivery request list item with invalid map data from $sourceDescription: ${item.runtimeType}',
+                name: 'RemoteServerService',
+              );
+            }
+          } else if (item is String) {
+            try {
+              final decodedItem = jsonDecode(item);
+              normalized.addAll(normalize(decodedItem, '$sourceDescription (nested string)'));
+            } catch (_) {
+              developer.log(
+                '❌ Skipping delivery request list item from $sourceDescription because it is not valid JSON: $item',
+                name: 'RemoteServerService',
+              );
+            }
+          } else {
+            developer.log(
+              '❌ Skipping delivery request list item with unexpected type from $sourceDescription: ${item.runtimeType}',
+              name: 'RemoteServerService',
+            );
+          }
+        }
+      }
+      return normalized;
+    }
+
+    final base = await _baseUrl();
+    final params = <String, String>{'actor_id': actorId.toString()};
+    if (status != null && status.isNotEmpty) {
+      params['status'] = status.toUpperCase();
+    }
+    final uri = Uri.parse('$base/api/delivery_requests?${Uri(queryParameters: params).query}');
+    try {
+      final resp = await http.get(uri).timeout(const Duration(seconds: 4));
+      if (isSuccessfulStatusCode(resp.statusCode)) {
+        final decoded = jsonDecode(resp.body);
+        if (decoded is String) {
+          try {
+            final decodedJson = jsonDecode(decoded);
+            return normalize(decodedJson, 'root string');
+          } catch (_) {
+            developer.log('❌ Unexpected delivery requests string response: ${resp.body}', name: 'RemoteServerService');
+            return [];
+          }
+        }
+        if (decoded is Map) {
+          if (decoded['data'] is List) {
+            return normalize(decoded['data'], 'data');
+          }
+          if (decoded['delivery_requests'] is List) {
+            return normalize(decoded['delivery_requests'], 'delivery_requests');
+          }
+          if (decoded['delivery_requests'] is String) {
+            try {
+              final decodedRequests = jsonDecode(decoded['delivery_requests']);
+              return normalize(decodedRequests, 'delivery_requests string');
+            } catch (_) {
+              developer.log('❌ Unexpected delivery_requests payload: ${decoded['delivery_requests']}', name: 'RemoteServerService');
+              return [];
+            }
+          }
+          if (decoded['data'] is String) {
+            try {
+              final decodedData = jsonDecode(decoded['data']);
+              return normalize(decodedData, 'data string');
+            } catch (_) {
+              developer.log('❌ Unexpected data payload: ${decoded['data']}', name: 'RemoteServerService');
+              return [];
+            }
+          }
+        }
+
+        final normalized = normalize(decoded, 'root');
+        if (normalized.isEmpty) {
+          developer.log('❌ Unexpected delivery requests response shape: ${resp.body}', name: 'RemoteServerService');
+        }
+        return normalized;
+      }
+      developer.log('❌ Delivery requests request failed with status: ${resp.statusCode}', name: 'RemoteServerService');
+    } catch (e, st) {
+      developer.log('❌ Error fetching delivery requests: $e\n$st', name: 'RemoteServerService');
+    }
+    return [];
   }
 
   /// Fetch approvals for a farmer (commitments that were approved on server).

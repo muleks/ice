@@ -7,7 +7,6 @@ import 'package:farm_gate_app/models/order.dart';
 import 'package:farm_gate_app/services/notification_service.dart';
 import 'package:farm_gate_app/views/screens/home_screen.dart';
 import 'package:farm_gate_app/views/screens/product_upload_screen.dart';
-import 'package:farm_gate_app/views/screens/commitment_screen.dart';
 import 'package:farm_gate_app/views/screens/settings_screen.dart';
 import 'package:farm_gate_app/views/screens/order_call_screen.dart';
 import 'package:farm_gate_app/views/screens/order_feed_screen.dart';
@@ -29,8 +28,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   final List<Widget> _pages = const [
     HomeScreen(),
-    ProductUploadScreen(),
-    CommitmentScreen(),
+    DeliveriesScreen(),
     SettingsScreen(),
   ];
 

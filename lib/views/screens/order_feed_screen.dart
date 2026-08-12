@@ -8,6 +8,7 @@ import 'package:farm_gate_app/models/commitment.dart';
 import 'package:farm_gate_app/repositories/commitment_repository.dart';import 'package:farm_gate_app/repositories/farmer_repository.dart';import 'package:farm_gate_app/viewmodels/order_viewmodel.dart';
 import 'package:farm_gate_app/providers/providers.dart';
 import 'package:farm_gate_app/providers/incoming_order_provider.dart';
+import 'package:farm_gate_app/views/screens/product_upload_screen.dart';
 import 'package:farm_gate_app/services/notification_service.dart';
 import 'package:farm_gate_app/services/remote_server_service.dart';
 import 'package:farm_gate_app/services/socket_service.dart';
@@ -21,6 +22,7 @@ class OrderFeedScreen extends ConsumerStatefulWidget {
   @override
   ConsumerState<OrderFeedScreen> createState() => _OrderFeedScreenState();
 }
+
 
 class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
   final CommitmentRepository _commitmentRepo = CommitmentRepository();
@@ -380,6 +382,15 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
     _commitQuantityController?.dispose();
     _commitQuantityController = TextEditingController();
 
+    final farmerId = ref.read(currentFarmerIdProvider);
+    final localOrder = await _ensureLocalOrder(order);
+    final existingCommitment = farmerId != null && localOrder.id != null
+        ? await _commitmentRepo.getCommitmentByOrderAndFarmer(localOrder.id!, farmerId)
+        : null;
+    final hasExistingCommitment = existingCommitment != null;
+
+    if (!mounted) return;
+
     await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -387,8 +398,8 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (dialogContext) {
-        final remaining = order.remainingQuantity.toStringAsFixed(1);
-        final isOrderClosed = order.remainingQuantity <= 0;
+        final remaining = localOrder.remainingQuantity.toStringAsFixed(1);
+        final isOrderClosed = localOrder.remainingQuantity <= 0 || hasExistingCommitment;
 
         return SafeArea(
           bottom: true,
@@ -457,22 +468,44 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                TextFormField(
-                  controller: _commitQuantityController,
-                  decoration: InputDecoration(
-                    labelText: 'Quantity (KG)',
-                    border: const OutlineInputBorder(),
-                    hintText: 'Enter quantity to commit',
-                    suffixText: 'max $remaining',
+                if (hasExistingCommitment)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: Colors.orange.shade50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: Colors.orange.shade200),
+                    ),
+                    child: Text(
+                      'You already committed ${existingCommitment.quantityOffered.toStringAsFixed(1)} KG to this order. No more commitments are allowed for this farmer.',
+                      style: TextStyle(color: Colors.orange.shade900, fontSize: 13),
+                    ),
+                  )
+                else
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        controller: _commitQuantityController,
+                        decoration: InputDecoration(
+                          labelText: 'Quantity (KG)',
+                          border: const OutlineInputBorder(),
+                          hintText: 'Enter quantity to commit',
+                          suffixText: 'max $remaining',
+                        ),
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        enabled: !isOrderClosed,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Choose a commitment type',
+                        style: TextStyle(color: Colors.grey[700], fontSize: 13),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                   ),
-                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                  enabled: !isOrderClosed,
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'Choose a commitment type',
-                  style: TextStyle(color: Colors.grey[700], fontSize: 13),
-                ),
                 const SizedBox(height: 12),
                 Row(
                   children: [
@@ -482,7 +515,7 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
                             ? null
                             : () async {
                                 final quantity = double.tryParse(_commitQuantityController?.text ?? '') ?? 0;
-                                if (quantity > 0 && quantity <= order.remainingQuantity) {
+                                if (quantity > 0 && quantity <= localOrder.remainingQuantity) {
                                   Navigator.pop(dialogContext);
                                   await _commitToOrder(order, quantity);
                                 } else {
@@ -505,7 +538,7 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
                             ? null
                             : () async {
                                 Navigator.pop(dialogContext);
-                                await _commitToOrder(order, order.remainingQuantity);
+                                await _commitToOrder(order, localOrder.remainingQuantity);
                               },
                         child: const Text('Commit Full Supply'),
                       ),
@@ -617,6 +650,11 @@ class _OrderFeedScreenState extends ConsumerState<OrderFeedScreen> {
       try {
         await ref.read(syncControllerProvider).runImmediateSync();
       } catch (_) {}
+
+      final currentFarmerId = ref.read(currentFarmerIdProvider);
+      if (currentFarmerId != null) {
+        await ref.read(deliveryRequestProvider.notifier).loadDeliveryRequests(currentFarmerId);
+      }
       
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

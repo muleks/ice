@@ -218,6 +218,57 @@ class CommitmentRepository {
     );
   }
 
+  Future<int> insertDeliveryRequest(Map<String, dynamic> data) async {
+    return await _dbHelper.insert('delivery_requests', data);
+  }
+
+  Future<List<Map<String, dynamic>>> getDeliveryRequestsByFarmerId(int farmerId) async {
+    return await _dbHelper.query(
+      'delivery_requests',
+      where: 'farmer_id = ?',
+      whereArgs: [farmerId],
+      orderBy: 'created_at DESC',
+    );
+  }
+
+  Future<Map<String, dynamic>?> getDeliveryRequestByClientRequestId(String clientRequestId) async {
+    final rows = await _dbHelper.query(
+      'delivery_requests',
+      where: 'client_request_id = ?',
+      whereArgs: [clientRequestId],
+      limit: 1,
+    );
+    return rows.isNotEmpty ? rows.first : null;
+  }
+
+  Future<Map<String, dynamic>?> getDeliveryRequestByServerId(String serverId) async {
+    final rows = await _dbHelper.query(
+      'delivery_requests',
+      where: 'server_id = ?',
+      whereArgs: [serverId],
+      limit: 1,
+    );
+    return rows.isNotEmpty ? rows.first : null;
+  }
+
+  Future<int> updateDeliveryRequestByClientRequestId(String clientRequestId, Map<String, dynamic> data) async {
+    return await _dbHelper.update(
+      'delivery_requests',
+      data,
+      where: 'client_request_id = ?',
+      whereArgs: [clientRequestId],
+    );
+  }
+
+  Future<int> updateDeliveryRequestByServerId(String serverId, Map<String, dynamic> data) async {
+    return await _dbHelper.update(
+      'delivery_requests',
+      data,
+      where: 'server_id = ?',
+      whereArgs: [serverId],
+    );
+  }
+
   // Sync Queue operations
   Future<int> addToSyncQueue({
     required String actionType,

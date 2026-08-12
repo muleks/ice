@@ -272,16 +272,14 @@ class _OrderCallScreenState extends ConsumerState<OrderCallScreen>
 
   Future<void> _handleAcceptOrder() async {
     if (_isProcessing) return;
-    
     if (!mounted) return;
 
-    await _stopCallAlert();
-    _countdownTimer?.cancel();
     setState(() => _isProcessing = true);
-    
-    try {
-      await _recordCallHistory('ACCEPTED');
+    _countdownTimer?.cancel();
+    unawaited(_stopCallAlert());
+    unawaited(_recordCallHistory('ACCEPTED'));
 
+    try {
       if (mounted) {
         HapticFeedback.mediumImpact();
         ref.read(incomingOrderProvider.notifier).dismissCall();
