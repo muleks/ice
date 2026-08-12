@@ -1,4 +1,5 @@
 # farm_gate_app
+this is a farmers application... farmer receives orders, requests to deliver surplus, famer delivers, and also can manage their inventory
 
 A new Flutter project.
 
