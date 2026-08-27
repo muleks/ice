@@ -19,7 +19,7 @@ class DatabaseHelper {
     String path = join(await getDatabasesPath(), 'farmer_app.db');
     final db = await openDatabase(
       path,
-      version: 5,
+      version: 6,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
     );
@@ -34,6 +34,8 @@ class DatabaseHelper {
     final farmerColumnAdds = {
       'role': "TEXT DEFAULT 'FARMER'",
       'password_hash': 'TEXT',
+      'email': 'TEXT',
+      'address': 'TEXT',
     };
 
     final commitmentColumnAdds = {
@@ -191,6 +193,15 @@ class DatabaseHelper {
         // Table may already exist.
       }
     }
+
+    if (oldVersion < 6) {
+      try {
+        await db.execute("ALTER TABLE farmers ADD COLUMN email TEXT");
+      } catch (_) {}
+      try {
+        await db.execute("ALTER TABLE farmers ADD COLUMN address TEXT");
+      } catch (_) {}
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -200,8 +211,8 @@ class DatabaseHelper {
         server_id TEXT,
         name TEXT NOT NULL,
         phone TEXT NOT NULL,
-        national_id TEXT NOT NULL,
-        gps_latitude REAL,
+        national_id TEXT NOT NULL,        email TEXT,
+        address TEXT,        gps_latitude REAL,
         gps_longitude REAL,
         efris_code TEXT,
         role TEXT DEFAULT 'FARMER',

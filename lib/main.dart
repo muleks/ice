@@ -180,6 +180,10 @@ void main() async {
   final prefs = await SharedPreferences.getInstance();
   final savedFarmerId = prefs.getInt('current_farmer_id');
 
+  // Debug: Print what we're loading from preferences
+  // ignore: avoid_print
+  print('🌾 App startup - savedFarmerId from SharedPreferences: $savedFarmerId');
+
   // Print FCM token for testing (copy this to Firebase console send target)
   try {
     final token = await FirebaseMessaging.instance.getToken();
@@ -198,10 +202,7 @@ void main() async {
 
   runApp(
     ProviderScope(
-      overrides: [
-        currentFarmerIdProvider.overrideWith((ref) => savedFarmerId),
-      ],
-      child: MyApp(initialRoute: savedFarmerId != null ? '/' : '/login'),
+      child: MyApp(initialRoute: savedFarmerId != null ? '/' : '/login', initialFarmerId: savedFarmerId),
     ),
   );
 }
@@ -223,13 +224,27 @@ String? _extractPayload(RemoteMessage message) {
   }
 }
 
-class MyApp extends StatelessWidget {
+class MyApp extends ConsumerWidget {
   final String initialRoute;
+  final int? initialFarmerId;
 
-  const MyApp({super.key, required this.initialRoute});
+  const MyApp({
+    super.key,
+    required this.initialRoute,
+    this.initialFarmerId,
+  });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Initialize farmer ID from SharedPreferences on app startup
+    if (initialFarmerId != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        ref.read(currentFarmerIdProvider.notifier).state = initialFarmerId;
+        // ignore: avoid_print
+        print('🌾 MyApp initialized currentFarmerIdProvider with: $initialFarmerId');
+      });
+    }
+
     // Run startup tasks once after first frame: ask for location permission
     // and start server availability monitoring so UI flags reflect server
     // online/offline state.

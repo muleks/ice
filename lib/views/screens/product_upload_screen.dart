@@ -15,6 +15,7 @@ import 'package:flutter/services.dart';
 import 'package:farm_gate_app/providers/providers.dart';
 import 'package:farm_gate_app/repositories/commitment_repository.dart';
 import 'package:farm_gate_app/services/remote_server_service.dart';
+import 'package:farm_gate_app/services/socket_service.dart';
 
 // ============================================================================
 // PART 1: DELIVERY REQUEST MODEL
@@ -155,7 +156,7 @@ class DeliveryRequest {
     final id = 'dr_${now.millisecondsSinceEpoch}';
     return DeliveryRequest(
       id: id,
-      orderNumber: generateOrderNumber(now, 0),
+      orderNumber: '', // Will be set in addRequest()
       farmerId: farmerId,
       farmerName: farmerName,
       productName: productName,
@@ -444,21 +445,42 @@ class DeliveryRequest {
     final normalizedProductName = json['productName']?.toString() ?? json['product_name']?.toString() ?? json['product_type']?.toString() ?? 'Product';
 
     return DeliveryRequest(
-      id: json['id']?.toString() ?? 'dr_${DateTime.now().millisecondsSinceEpoch}',
+      id: json['clientRequestId']?.toString() ??
+          json['client_request_id']?.toString() ??
+          json['id']?.toString() ??
+          'dr_${DateTime.now().millisecondsSinceEpoch}',
       serverOrderId: json['orderId']?.toString() ?? json['id']?.toString(),
-      orderNumber: json['orderNumber'] ?? json['order_server_id'] ?? 'DR-${DateTime.now().millisecondsSinceEpoch}',
+      orderNumber: json['orderNumber']?.toString() ?? 
+          json['order_number']?.toString() ?? 
+          json['order_server_id']?.toString() ?? 
+          '',
       farmerId: json['farmerId']?.toString() ?? json['farmer_server_id']?.toString() ?? 'unknown',
       farmerName: json['farmerName']?.toString() ?? json['farmer_name']?.toString() ?? 'Farmer',
       productName: normalizedProductName,
       productId: json['productId']?.toString() ?? json['product_id']?.toString() ?? 'prod_${DateTime.now().millisecondsSinceEpoch}',
       requestedQuantity: parsedQty,
-      deliveredQuantity: _parseDouble(json['deliveredQuantity'] ?? json['actual_weight'] ?? 0.0),
+      deliveredQuantity: _parseDouble(json['deliveredQuantity'] ?? json['delivered_quantity'] ?? json['actual_weight'] ?? 0.0),
       unit: json['unit']?.toString() ?? json['unit_of_measure']?.toString() ?? 'KG',
       pricePerUnit: json['pricePerUnit'] is num ? (json['pricePerUnit'] as num).toDouble() : null,
       currency: json['currency']?.toString(),
       status: _serverStatusToEnum(json['status'] ?? json['sync_status'] ?? 'PENDING'),
-      createdAt: json['createdAt'] != null ? DateTime.parse(json['createdAt']) : (json['committed_at'] != null ? DateTime.parse(json['committed_at']) : DateTime.now()),
-      notes: json['notes']?.toString(),
+        createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
+          : json['created_at'] != null
+            ? DateTime.parse(json['created_at'])
+            : json['committedAt'] != null
+              ? DateTime.parse(json['committedAt'])
+              : json['committed_at'] != null
+                ? DateTime.parse(json['committed_at'])
+                : json['requested_at'] != null
+                  ? DateTime.parse(json['requested_at'])
+                  : DateTime.now(),
+        approvedAt: json['approvedAt'] != null
+          ? DateTime.parse(json['approvedAt'])
+          : json['approved_at'] != null
+            ? DateTime.parse(json['approved_at'])
+            : null,
+        notes: json['notes']?.toString(),
       deliveryAddress: json['deliveryAddress']?.toString() ?? json['delivery_address']?.toString(),
       contactPhone: json['phoneNumber']?.toString() ?? json['contact_phone']?.toString(),
       metadata: json['metadata'] ?? {
@@ -690,6 +712,55 @@ class DeliveryServerService {
     }
   }
 
+  Future<List<Map<String, dynamic>>> fetchUnifiedRequests({
+    String? farmerId,
+    String? status,
+  }) async {
+    try {
+      final base = await _serverService.getBaseUrl();
+      var uri = Uri.parse('$base/api/requests');
+      
+      final params = <String, String>{};
+      if (farmerId != null) params['farmer_id'] = farmerId;
+      if (status != null) params['status'] = status;
+      
+      if (params.isNotEmpty) {
+        uri = uri.replace(queryParameters: params);
+      }
+
+      debugPrint('📤 Fetching unified requests from: $uri');
+      debugPrint('   └─ farmer_id: $farmerId, status: $status');
+
+      final response = await http.get(
+        uri,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      );
+
+      debugPrint('📥 Response status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is Map && data.containsKey('data')) {
+          return (data['data'] as List)
+              .map((item) => item as Map<String, dynamic>)
+              .toList();
+        } else if (data is List) {
+          return data.map((item) => item as Map<String, dynamic>).toList();
+        }
+        return [];
+      } else {
+        debugPrint('❌ Failed to fetch unified requests: ${response.statusCode}');
+        return [];
+      }
+    } catch (e) {
+      debugPrint('❌ Error fetching unified requests: $e');
+      return [];
+    }
+  }
+
   Future<List<Map<String, dynamic>>> fetchDeliveryCommitments({
     String? farmerId,
     String? status,
@@ -863,35 +934,61 @@ class DeliveryRequestViewModel extends StateNotifier<List<DeliveryRequest>> {
   }
 
   Future<DeliveryRequest> addRequest(DeliveryRequest request) async {
+    debugPrint('📝 addRequest START: Creating new delivery request');
+    debugPrint('   ├─ Client Request ID: ${request.id}');
+    debugPrint('   ├─ Product: ${request.productName}');
+    debugPrint('   └─ Quantity: ${request.requestedQuantity} ${request.unit}');
+
     final now = DateTime.now();
     final orderNumber = DeliveryRequest.generateOrderNumber(now, _sequenceCounter++);
+    debugPrint('✏️  Generated orderNumber: $orderNumber (sequence: ${_sequenceCounter - 1})');
+
     final newRequest = request.copyWith(
       orderNumber: orderNumber,
       updatedAt: now,
       isSynced: false,
     );
 
+    // Add to in-memory state
     state = [...state, newRequest];
+    debugPrint('✅ Added to state. Total requests in state: ${state.length}');
+
+    // Save to local database
+    debugPrint('💾 Saving to local cache...');
     await _saveRequestToLocalCache(newRequest);
-
-    final queueItemId = await _saveRequestToSyncQueue(newRequest);
-    final queuedRequest = newRequest.copyWith(
-      metadata: {
-        ...newRequest.metadata,
-        'syncQueueItemId': queueItemId,
-      },
-    );
-
-    state = state.map((r) => r.id == queuedRequest.id ? queuedRequest : r).toList();
-    await _persistRequestState(queuedRequest);
+    debugPrint('✅ Saved to local cache');
 
     // Try to sync with server immediately
-    await _syncRequestWithServer(queuedRequest);
+    debugPrint('🔄 Attempting immediate server sync...');
+    await _syncRequestWithServer(newRequest);
+    debugPrint('✅ Server sync attempt completed');
 
-    return state.firstWhere(
-      (r) => r.id == queuedRequest.id,
-      orElse: () => queuedRequest,
+    final finalRequest = state.firstWhere(
+      (r) => r.id == newRequest.id,
+      orElse: () => newRequest,
     );
+
+    if (!finalRequest.isSynced) {
+      debugPrint('📤 Immediate sync failed; adding request to retry queue...');
+      final queueItemId = await _saveRequestToSyncQueue(finalRequest);
+      final queuedRequest = finalRequest.copyWith(
+        metadata: {
+          ...finalRequest.metadata,
+          'syncQueueItemId': queueItemId,
+        },
+      );
+      await _persistRequestState(queuedRequest);
+      state = state.map((r) => r.id == queuedRequest.id ? queuedRequest : r).toList();
+      debugPrint('✅ Request queued for retry with ID: $queueItemId');
+    }
+
+    debugPrint('📊 addRequest COMPLETE:');
+    debugPrint('   ├─ Order Number: ${finalRequest.orderNumber}');
+    debugPrint('   ├─ Server Synced: ${finalRequest.isSynced}');
+    debugPrint('   ├─ Total requests in state: ${state.length}');
+    debugPrint('   └─ Return Request ID: ${finalRequest.id}');
+
+    return finalRequest;
   }
 
   Future<void> _syncRequestWithServer(DeliveryRequest request) async {
@@ -915,7 +1012,9 @@ class DeliveryRequestViewModel extends StateNotifier<List<DeliveryRequest>> {
           serverOrderId: serverOrderId,
           isSynced: true,
           syncedAt: DateTime.now(),
-          orderNumber: serverData['orderNumber'] ?? request.orderNumber,
+            orderNumber: serverData['orderNumber']?.toString() ??
+              serverData['order_number']?.toString() ??
+              request.orderNumber,
           metadata: {
             ...request.metadata,
             'serverResponse': serverData,
@@ -927,6 +1026,8 @@ class DeliveryRequestViewModel extends StateNotifier<List<DeliveryRequest>> {
 
         await _persistRequestState(updatedRequest);
         state = state.map((r) => r.id == request.id ? updatedRequest : r).toList();
+      } else {
+        throw StateError(result['error']?.toString() ?? 'Server rejected delivery request');
       }
     } catch (e) {
       debugPrint('❌ Failed to sync request ${request.id}: $e');
@@ -945,67 +1046,141 @@ class DeliveryRequestViewModel extends StateNotifier<List<DeliveryRequest>> {
   }
 
   Future<void> loadDeliveryRequests(int farmerId, {String? status}) async {
-    final localRequests = await _loadLocalRequests(farmerId);
-    final combined = <DeliveryRequest>[];
-
-    try {
-      final commitments = await _serverService.fetchDeliveryCommitments(
-        farmerId: farmerId.toString(),
-        status: status,
-      );
-      for (final item in commitments) {
-        final request = DeliveryRequest.fromServerJson(item);
-        await _saveRequestToLocalCache(request);
-        combined.add(request);
-      }
-    } catch (e) {
-      debugPrint('❌ Failed to load commitments: $e');
+    debugPrint('📥 loadDeliveryRequests START: farmerId=$farmerId, status=$status');
+    final localRequests = _onlyDisplayableRequests(
+      await _loadLocalRequests(farmerId),
+    );
+    debugPrint('📦 Loaded ${localRequests.length} requests from local cache');
+    for (var i = 0; i < localRequests.length; i++) {
+      debugPrint('   [$i] ID: ${localRequests[i].id}, OrderNum: ${localRequests[i].orderNumber}, Synced: ${localRequests[i].isSynced}');
     }
 
     try {
-      final deliveryRequests = await RemoteServerService().fetchDeliveryRequests(
-        farmerId,
-        status: status,
+      // Use unified endpoint - single API call instead of two
+      final unifiedRequests = await _serverService.fetchUnifiedRequests(
+        farmerId: farmerId.toString(),
+        status: status ?? 'ALL',
       );
-      for (final item in deliveryRequests) {
-        try {
-          final request = DeliveryRequest.fromServerJson(item);
-          await _saveRequestToLocalCache(request);
-          combined.add(request);
-        } catch (e) {
-          debugPrint('❌ Skipping invalid delivery request item during load: $e');
+      
+      debugPrint('📡 Fetched ${unifiedRequests.length} unified requests from /api/requests');
+      for (var i = 0; i < unifiedRequests.length; i++) {
+        debugPrint('   [$i] Server response: ${unifiedRequests[i]}');
+      }
+      
+      // Deduplicate and merge with local requests
+      final remoteRequests = unifiedRequests.isNotEmpty 
+          ? _dedupeRequests(_onlyDisplayableRequests(
+              unifiedRequests.map((item) => DeliveryRequest.fromServerJson(item)).toList(),
+            ))
+          : <DeliveryRequest>[];
+      
+      debugPrint('🔄 After deduplication: ${remoteRequests.length} remote requests');
+      for (var i = 0; i < remoteRequests.length; i++) {
+        debugPrint('   [$i] ID: ${remoteRequests[i].id}, OrderNum: ${remoteRequests[i].orderNumber}');
+      }
+          
+      if (remoteRequests.isNotEmpty) {
+        final merged = _mergeRequests(remoteRequests, localRequests);
+        debugPrint('🔀 After merge: ${merged.length} total requests');
+        for (var i = 0; i < merged.length; i++) {
+          debugPrint('   [$i] ID: ${merged[i].id}, OrderNum: ${merged[i].orderNumber}, ServerOrderId: ${merged[i].serverOrderId}');
         }
+        for (final request in merged) {
+          await _saveRequestToLocalCache(request);
+        }
+        state = merged;
+      } else {
+        final deduped = _dedupeRequests(localRequests);
+        debugPrint('📍 Using local requests only (deduped): ${deduped.length} requests');
+        state = deduped;
       }
     } catch (e) {
       debugPrint('❌ Failed to load delivery requests: $e');
+      state = _dedupeRequests(localRequests);
     }
+    debugPrint('📥 loadDeliveryRequests COMPLETE: Final state has ${state.length} requests');
+  }
 
-    final remoteRequests = combined.isNotEmpty ? _dedupeRequests(combined) : <DeliveryRequest>[];
-    if (remoteRequests.isNotEmpty) {
-      final merged = _mergeRequests(remoteRequests, localRequests);
-      state = merged;
+  Future<void> applyServerRequestUpdate(Map<String, dynamic> data) async {
+    final remoteRequest = DeliveryRequest.fromServerJson(data);
+    final localIndex = state.indexWhere((request) => _sameRequest(request, remoteRequest));
+    if (localIndex < 0) {
+      if (_onlyDisplayableRequests([remoteRequest]).isEmpty) return;
+      state = [...state, remoteRequest];
+      await _persistRequestState(remoteRequest);
       return;
     }
 
-    state = _dedupeRequests(localRequests);
+    final localRequest = state[localIndex];
+    final updatedRequest = remoteRequest.copyWith(
+      id: localRequest.id,
+      orderNumber: remoteRequest.orderNumber.isNotEmpty
+          ? remoteRequest.orderNumber
+          : localRequest.orderNumber,
+      serverOrderId: remoteRequest.serverOrderId ?? localRequest.serverOrderId,
+    );
+    final updatedState = [...state];
+    updatedState[localIndex] = updatedRequest;
+    state = updatedState;
+    await _persistRequestState(updatedRequest);
   }
 
   List<DeliveryRequest> _mergeRequests(
     List<DeliveryRequest> remoteRequests,
     List<DeliveryRequest> localRequests,
   ) {
-    final merged = <String, DeliveryRequest>{};
+    debugPrint('🔀 _mergeRequests: ${localRequests.length} local + ${remoteRequests.length} remote');
 
-    for (final request in localRequests) {
-      merged[request.serverOrderId ?? request.id] = request;
-    }
-
+    final merged = [...localRequests];
     for (final request in remoteRequests) {
-      final key = request.serverOrderId ?? request.id;
-      merged[key] = request;
+      final localIndex = merged.indexWhere((local) => _sameRequest(local, request));
+      if (localIndex >= 0) {
+        final local = merged[localIndex];
+        // Keep the local client ID so the existing SQLite row is updated.
+        merged[localIndex] = request.copyWith(
+          id: local.id,
+          orderNumber: request.orderNumber.isNotEmpty
+              ? request.orderNumber
+              : local.orderNumber,
+          serverOrderId: request.serverOrderId ?? local.serverOrderId,
+        );
+        debugPrint('   🔁 Reconciled remote request with local ID=${local.id}');
+      } else {
+        merged.add(request);
+        debugPrint('   🌐 Added remote request ID=${request.id}');
+      }
     }
 
-    return merged.values.toList();
+    debugPrint('   ✅ Merged to ${merged.length} unique requests');
+    return _dedupeRequests(merged);
+  }
+
+  bool _sameRequest(DeliveryRequest first, DeliveryRequest second) {
+    final firstKeys = _requestIdentityKeys(first);
+    final secondKeys = _requestIdentityKeys(second);
+    return firstKeys.any(secondKeys.contains);
+  }
+
+  Set<String> _requestIdentityKeys(DeliveryRequest request) {
+    final keys = <String>{};
+    if (request.serverOrderId?.trim().isNotEmpty == true) {
+      final serverId = request.serverOrderId!.trim();
+      keys.add('server:$serverId');
+      keys.add('request:${_normalizeRequestId(serverId)}');
+    }
+    if (request.id.trim().isNotEmpty) {
+      final clientId = request.id.trim();
+      keys.add('client:$clientId');
+      keys.add('request:${_normalizeRequestId(clientId)}');
+    }
+    if (request.orderNumber.trim().isNotEmpty) {
+      keys.add('order:${request.orderNumber.trim()}');
+    }
+    return keys;
+  }
+
+  String _normalizeRequestId(String value) {
+    return value.startsWith('dr_') ? value.substring(3) : value;
   }
 
   List<DeliveryRequest> _dedupeRequests(List<DeliveryRequest> requests) {
@@ -1013,17 +1188,33 @@ class DeliveryRequestViewModel extends StateNotifier<List<DeliveryRequest>> {
     final deduped = <DeliveryRequest>[];
 
     for (final request in requests) {
-      final key = request.serverOrderId?.trim().isNotEmpty == true
-          ? request.serverOrderId!.trim()
-          : request.id;
+      final keys = _requestIdentityKeys(request);
 
-      if (!seen.contains(key)) {
-        seen.add(key);
+      debugPrint('   🔑 Deduping keys: $keys (id=${request.id}, orderNum=${request.orderNumber}, serverOrderId=${request.serverOrderId})');
+
+      if (keys.every((key) => !seen.contains(key))) {
+        seen.addAll(keys);
         deduped.add(request);
+        debugPrint('      → ADDED (unique)');
+      } else {
+        debugPrint('      → SKIPPED (duplicate key already seen)');
       }
     }
 
     return deduped;
+  }
+
+  List<DeliveryRequest> _onlyDisplayableRequests(List<DeliveryRequest> requests) {
+    final validOrderNumber = RegExp(r'^DR-[0-9]{6}-[0-9]{4}$');
+    return requests.where((request) {
+      final isValid = validOrderNumber.hasMatch(request.orderNumber.trim());
+      if (!isValid) {
+        debugPrint(
+          '⏭️ Hiding request with invalid order number: ${request.orderNumber} (id=${request.id})',
+        );
+      }
+      return isValid;
+    }).toList();
   }
 
   Future<void> syncAllRequests() async {
@@ -1272,7 +1463,6 @@ class _CreateDeliveryRequestScreenState extends ConsumerState<CreateDeliveryRequ
     '📧 Email',
     '💬 SMS/Text',
     '📱 App',
-    '📠 Fax',
     '🤝 In Person',
   ];
 
@@ -1851,7 +2041,7 @@ class _CreateDeliveryRequestScreenState extends ConsumerState<CreateDeliveryRequ
         farmerId: farmerId.toString(),
         farmerName: farmerName,
         productName: selectedProduct.name,
-        productId: selectedProduct.id,
+        productId: selectedProduct.hsCode ?? selectedProduct.id,
         quantity: quantity,
         unit: selectedProduct.unit,
         hsCode: selectedProduct.hsCode,
@@ -2025,10 +2215,19 @@ class _DeliveryRequestListScreenState extends ConsumerState<DeliveryRequestListS
   bool _isLoading = true;
   bool _isSyncing = false;
   Timer? _refreshTimer;
+  StreamSubscription<Map<String, dynamic>>? _deliveryUpdateSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final socket = ref.read(socketServiceProvider);
+      socket.initialize();
+      socket.updateFarmerId(ref.read(currentFarmerIdProvider));
+      _deliveryUpdateSubscription = socket.deliveryRequestUpdates.listen((data) {
+        ref.read(deliveryRequestProvider.notifier).applyServerRequestUpdate(data);
+      });
+    });
     _loadRequests();
     _startAutoRefresh();
   }
@@ -2036,14 +2235,18 @@ class _DeliveryRequestListScreenState extends ConsumerState<DeliveryRequestListS
   Future<void> _loadRequests() async {
     setState(() => _isLoading = true);
     final farmerId = ref.read(currentFarmerIdProvider);
+    debugPrint('🌾 _loadRequests called with farmerId: $farmerId');
     if (farmerId != null) {
       await ref.read(deliveryRequestProvider.notifier).loadDeliveryRequests(farmerId);
+    } else {
+      debugPrint('⚠️ WARNING: currentFarmerIdProvider is NULL - check provider initialization');
     }
     setState(() => _isLoading = false);
   }
 
   Future<void> _refreshRequests() async {
     final farmerId = ref.read(currentFarmerIdProvider);
+    debugPrint('🔄 _refreshRequests called with farmerId: $farmerId');
     if (farmerId != null) {
       await ref.read(deliveryRequestProvider.notifier).loadDeliveryRequests(farmerId);
     }
@@ -2089,6 +2292,7 @@ class _DeliveryRequestListScreenState extends ConsumerState<DeliveryRequestListS
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    _deliveryUpdateSubscription?.cancel();
     super.dispose();
   }
 

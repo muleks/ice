@@ -8,7 +8,7 @@ import 'package:farm_gate_app/models/farmer.dart';
 import 'package:farm_gate_app/providers/providers.dart';
 import 'package:farm_gate_app/services/remote_server_service.dart';
 import 'package:farm_gate_app/viewmodels/farmer_viewmodel.dart';
-import 'package:farm_gate_app/views/screens/home_screen.dart';
+import 'package:farm_gate_app/views/widgets/app_shell.dart';
 
 class RegistrationScreen extends ConsumerStatefulWidget {
   const RegistrationScreen({super.key});
@@ -165,11 +165,21 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
     try {
       final password = _passwordController.text.trim();
       final passwordHash = sha256.convert(utf8.encode(password)).toString();
-      
+
+      final isReachable = await _remote.isAvailable();
+      if (!isReachable) {
+        if (mounted) {
+          _showError('Account creation requires a reachable server. Please reconnect and try again.');
+        }
+        return;
+      }
+
       final farmer = Farmer(
         name: _nameController.text.trim(),
         phone: _phoneController.text.trim(),
         nationalId: _nationalIdController.text.trim(),
+        email: _emailController.text.trim(),
+        address: _addressController.text.trim(),
         gpsLatitude: _currentPosition?.latitude,
         gpsLongitude: _currentPosition?.longitude,
         role: 'FARMER',
@@ -179,47 +189,40 @@ class _RegistrationScreenState extends ConsumerState<RegistrationScreen> {
         createdAt: DateTime.now(),
       );
 
-      Farmer savedFarmer;
-      _sentToServer = false;
-      
-      if (await _remote.isAvailable()) {
-        final remoteFarmer = await _remote.registerFarmer(farmer, password);
-        if (remoteFarmer != null) {
-          _sentToServer = true;
-          savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(
-            remoteFarmer.copyWith(passwordHash: passwordHash),
-            queueSync: false,
-          );
-        } else {
-          savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(farmer);
+      final remoteFarmer = await _remote.registerFarmer(farmer, password);
+      if (remoteFarmer == null) {
+        if (mounted) {
+          _showError('Server registration failed. Please verify your details and try again.');
         }
-      } else {
-        savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(farmer);
+        return;
       }
+
+      final savedFarmer = await ref.read(farmerViewModelProvider.notifier).registerFarmer(
+        remoteFarmer.copyWith(passwordHash: passwordHash),
+        queueSync: false,
+      );
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt('current_farmer_id', savedFarmer.id!);
       ref.read(currentFarmerIdProvider.notifier).state = savedFarmer.id;
 
+      _sentToServer = true;
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              _sentToServer
-                  ? '✅ Registration submitted for approval!'
-                  : '✅ Registration saved locally.',
-            ),
+          const SnackBar(
+            content: Text('✅ Registration submitted for approval!'),
             backgroundColor: Colors.green,
-            duration: const Duration(seconds: 2),
+            duration: Duration(seconds: 2),
           ),
         );
-        
+
         if (savedFarmer.isAdmin) {
           Navigator.pushReplacementNamed(context, '/admin');
         } else {
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(builder: (_) => const HomeScreen()),
+            MaterialPageRoute(builder: (_) => const AppShell()),
           );
         }
       }

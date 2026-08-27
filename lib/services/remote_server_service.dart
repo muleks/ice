@@ -14,8 +14,7 @@ class RemoteServerService {
   final String serverPath = r'D:\MULEKS\farmgate_serve';
   DateTime? _lastNewOrdersRequestAtUtc;
 
-  static const String forwardedServerBaseUrl = 'https://server-farmgate.onrender.com';
-  static const String defaultServerBaseUrl = forwardedServerBaseUrl;
+  static const String forwardedServerBaseUrl = 'http://192.168.137.1:3000';
 
   static bool isSuccessfulStatusCode(int statusCode) {
     return statusCode >= 200 && statusCode < 300 || statusCode == 304;
@@ -76,10 +75,9 @@ class RemoteServerService {
 
     // Always include the main remote server URL
     candidates.add(forwardedServerBaseUrl);
-    candidates.add(defaultServerBaseUrl);
 
     if (candidates.isEmpty) {
-      candidates.add(defaultServerBaseUrl);
+      candidates.add(forwardedServerBaseUrl);
     }
 
     return candidates.toList();
@@ -91,7 +89,7 @@ class RemoteServerService {
     final normalizedConfigured = configured?.replaceAll(RegExp(r'\/$'), '');
     final baseUrl = (normalizedConfigured != null && normalizedConfigured.isNotEmpty)
         ? normalizedConfigured
-        : defaultServerBaseUrl;
+        : forwardedServerBaseUrl;
 
     developer.log('Using server base URL: $baseUrl', name: 'RemoteServerService');
     return baseUrl;
@@ -418,6 +416,8 @@ class RemoteServerService {
           'name': farmer.name,
           'phone': farmer.phone,
           'nationalId': farmer.nationalId,
+          'email': farmer.email,
+          'address': farmer.address,
           'gpsLatitude': farmer.gpsLatitude,
           'gpsLongitude': farmer.gpsLongitude,
           'role': farmer.role,
@@ -460,6 +460,8 @@ class RemoteServerService {
           'name': payload['name'],
           'phone': payload['phone'],
           'nationalId': payload['national_id'] ?? payload['nationalId'],
+          'email': payload['email'] ?? payload['email_address'],
+          'address': payload['address'] ?? payload['home_address'],
           'gpsLatitude': payload['gps_latitude'] ?? payload['gpsLatitude'],
           'gpsLongitude': payload['gps_longitude'] ?? payload['gpsLongitude'],
           'role': payload['role'],

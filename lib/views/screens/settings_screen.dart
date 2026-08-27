@@ -168,6 +168,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       subtitle: Text(error.toString()),
                     ),
                   ),
+                  currentFarmerAsync.when(
+                    data: (farmer) => farmer == null
+                        ? const SizedBox.shrink()
+                        : Column(
+                            children: [
+                              ListTile(
+                                leading: const Icon(Icons.badge_outlined),
+                                title: const Text('Farmer ID'),
+                                subtitle: Text(farmer.serverId ?? 'Unavailable'),
+                              ),
+                            ],
+                          ),
+                    loading: () => const SizedBox.shrink(),
+                    error: (_, __) => const SizedBox.shrink(),
+                  ),
                   const SizedBox(height: 24),
                   Text('Sync Settings', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: 12),

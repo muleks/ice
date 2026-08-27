@@ -12,15 +12,19 @@ import 'package:farm_gate_app/services/remote_server_service.dart';
 final socketServiceProvider = Provider<SocketService>((ref) {
   final service = SocketService(ref);
   ref.onDispose(() async {
-    await service.disconnect();
+    await service.dispose();
   });
   return service;
 });
 
 class SocketService {
   final Ref ref;
+  final StreamController<Map<String, dynamic>> _deliveryRequestUpdates =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   SocketService(this.ref);
+
+  Stream<Map<String, dynamic>> get deliveryRequestUpdates => _deliveryRequestUpdates.stream;
 
   socket_io_client.Socket? _socket;
   bool _initialized = false;
@@ -98,6 +102,16 @@ class SocketService {
         } catch (e) {
           debugPrint('Socket commitment:rejected handler error: $e');
         }
+      });
+
+      _socket?.on('delivery_request:approved', (data) {
+        final request = _extractPayload(data, 'deliveryRequest');
+        if (request != null) _deliveryRequestUpdates.add(request);
+      });
+
+      _socket?.on('delivery_request:rejected', (data) {
+        final request = _extractPayload(data, 'deliveryRequest');
+        if (request != null) _deliveryRequestUpdates.add(request);
       });
 
       _socket?.on('order:update', (data) async {
@@ -185,5 +199,10 @@ class SocketService {
       _socket?.destroy();
     } catch (_) {}
     _socket = null;
+  }
+
+  Future<void> dispose() async {
+    await disconnect();
+    await _deliveryRequestUpdates.close();
   }
 }

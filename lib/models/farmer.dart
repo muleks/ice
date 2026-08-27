@@ -6,6 +6,8 @@ class Farmer {
   final String name;
   final String phone;
   final String nationalId;
+  final String? email;
+  final String? address;
   final double? gpsLatitude;
   final double? gpsLongitude;
   final String? efrisCode;
@@ -22,6 +24,8 @@ class Farmer {
     required this.name,
     required this.phone,
     required this.nationalId,
+    this.email,
+    this.address,
     this.gpsLatitude,
     this.gpsLongitude,
     this.efrisCode,
@@ -39,6 +43,8 @@ class Farmer {
     'name': name,
     'phone': phone,
     'national_id': nationalId,
+    'email': email,
+    'address': address,
     'gps_latitude': gpsLatitude,
     'gps_longitude': gpsLongitude,
     'efris_code': efrisCode,
@@ -56,6 +62,8 @@ class Farmer {
     'name': name,
     'phone': phone,
     'national_id': nationalId,
+    'email': email,
+    'address': address,
     'gps_latitude': gpsLatitude,
     'gps_longitude': gpsLongitude,
     'efris_code': efrisCode,
@@ -73,6 +81,8 @@ class Farmer {
     name: map['name'] ?? '',
     phone: map['phone'] ?? '',
     nationalId: map['national_id'] ?? '',
+    email: map['email'],
+    address: map['address'],
     gpsLatitude: map['gps_latitude']?.toDouble(),
     gpsLongitude: map['gps_longitude']?.toDouble(),
     efrisCode: map['efris_code'],
@@ -90,12 +100,14 @@ class Farmer {
 
   factory Farmer.fromJson(Map<String, dynamic> json) => Farmer(
     id: null, // Local id will be assigned when inserted into local DB
-    serverId: json['id'] ?? json['server_id'], // Backend 'id' is the server UUID
+    serverId: json['server_id'] ?? json['serverId'] ?? json['id'],
     name: json['name'] ?? '',
     phone: json['phone'] ?? '',
-    nationalId: json['national_id'] ?? '',
-    gpsLatitude: json['gps_latitude']?.toDouble(),
-    gpsLongitude: json['gps_longitude']?.toDouble(),
+    nationalId: json['national_id'] ?? json['nationalId'] ?? '',
+    email: json['email'] ?? json['email_address'],
+    address: json['address'] ?? json['home_address'],
+    gpsLatitude: json['gps_latitude']?.toDouble() ?? json['gpsLatitude']?.toDouble(),
+    gpsLongitude: json['gps_longitude']?.toDouble() ?? json['gpsLongitude']?.toDouble(),
     efrisCode: json['efris_code'],
     role: json['role'] ?? json['user_type'] ?? 'FARMER',
     passwordHash: json['password_hash'],
@@ -120,6 +132,8 @@ class Farmer {
     String? name,
     String? phone,
     String? nationalId,
+    String? email,
+    String? address,
     double? gpsLatitude,
     double? gpsLongitude,
     String? efrisCode,
@@ -136,6 +150,8 @@ class Farmer {
       name: name ?? this.name,
       phone: phone ?? this.phone,
       nationalId: nationalId ?? this.nationalId,
+      email: email ?? this.email,
+      address: address ?? this.address,
       gpsLatitude: gpsLatitude ?? this.gpsLatitude,
       gpsLongitude: gpsLongitude ?? this.gpsLongitude,
       efrisCode: efrisCode ?? this.efrisCode,

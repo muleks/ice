@@ -6,12 +6,13 @@
 // All font sizes are responsive for mobile, tablet, and desktop.
 // ============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:farm_gate_app/providers/providers.dart';
 import 'package:farm_gate_app/views/screens/order_feed_screen.dart';
 import 'package:farm_gate_app/services/socket_service.dart';
-import 'package:farm_gate_app/views/screens/product_upload_screen.dart' hide Product;
 import 'package:farm_gate_app/views/screens/commitment_screen.dart';
 import 'package:farm_gate_app/views/screens/settings_screen.dart';
 import 'package:farm_gate_app/models/order.dart';
@@ -63,10 +64,15 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   // Page controller for potential future use with tab navigation
   final PageController _pageController = PageController();
+  Timer? _missionTimer;
+  bool _showMission = true;
 
   @override
   void initState() {
     super.initState();
+    _missionTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _showMission = false);
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(socketServiceProvider).initialize();
     });
@@ -74,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _missionTimer?.cancel();
     _pageController.dispose();
     super.dispose();
   }
@@ -111,7 +118,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // SECTION 1: Welcome Card with farmer info and stats
-              _buildWelcomeCard(farmerName),
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SizeTransition(sizeFactor: animation, child: child),
+                ),
+                child: _showMission
+                    ? _buildWelcomeCard(farmerName)
+                    : const SizedBox.shrink(key: ValueKey('mission-hidden')),
+              ),
               const SizedBox(height: 20),
 
               // SECTION 2: Quick Actions Row (Orders, Commitments, Products, Upload)
@@ -360,14 +376,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget _quickStatsCards(BuildContext context) {
     final orders = ref.watch(orderViewModelProvider);
     final commitments = ref.watch(commitmentViewModelProvider);
-    final products = ref.watch(productViewModelProvider);
     final currentFarmerId = ref.watch(currentFarmerIdProvider);
     final filteredCommitments = currentFarmerId == null
         ? <Commitment>[]
         : commitments.where((c) => c.farmerId == currentFarmerId).toList();
-    final filteredProducts = currentFarmerId == null
-        ? <Product>[]
-        : products.where((p) => p.farmerId == currentFarmerId).toList();
 
     final isCompact = MediaQuery.of(context).size.width < 560;
     final cardWidth = isCompact ? double.infinity : (MediaQuery.of(context).size.width - 24) / 3;
@@ -401,12 +413,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         SizedBox(
           width: cardWidth,
           child: _buildStatCard(
-            title: 'Products',
-            value: '${filteredProducts.length}',
-            icon: Icons.storefront,
-            color: Colors.blue,
-            subtitle: '${filteredProducts.where((p) => p.quantity < 100).length} Low Stock',
-            onTap: _navigateToUpload,
+            title: 'Farm Tools',
+            value: 'Soon',
+            icon: Icons.construction,
+            color: Colors.teal,
+            subtitle: 'Coming Soon',
+            onTap: _showFarmToolsComingSoon,
           ),
         ),
       ],
@@ -847,12 +859,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// Navigate to Deliveries Screen
-  void _navigateToUpload() {
-    Navigator.push(
-      context,
-      MaterialPageRoute(builder: (context) => const DeliveriesScreen()),
-    );
+  void _showFarmToolsComingSoon() {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('Farm tools functionality is coming soon.'),
+          duration: Duration(seconds: 3),
+        ),
+      );
   }
 
   /// Navigate to Commitments Screen

@@ -9,8 +9,8 @@ class DatabaseSchema {
         server_id TEXT,
         name TEXT NOT NULL,
         phone TEXT NOT NULL,
-        national_id TEXT NOT NULL,
-        gps_latitude REAL,
+        national_id TEXT NOT NULL,        email TEXT,
+        address TEXT,        gps_latitude REAL,
         gps_longitude REAL,
         efris_code TEXT,
         status TEXT, -- PENDING, VERIFIED, FAILED
